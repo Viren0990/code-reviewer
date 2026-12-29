@@ -1,0 +1,14 @@
+# Caddy gets and renews a Let's Encrypt certificate for $DOMAIN by itself.
+{$DOMAIN} {
+	# Only GitHub's webhooks and the health check are public. POST /ingestion would let
+	# anyone make the server clone and embed any repo, so it's not exposed.
+	handle /webhooks/github {
+		reverse_proxy api:3001
+	}
+	handle / {
+		reverse_proxy api:3001
+	}
+	handle {
+		respond 404
+	}
+}

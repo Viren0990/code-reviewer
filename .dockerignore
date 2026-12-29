@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+*.pem
+.git
+apps/web
+apps/api/eval-results
+apps/api/.claude
+apps/api/.agents
+docs
+**/*.log
+**/.DS_Store
