@@ -20,9 +20,24 @@ const BLOCKED_DIRS = new Set([
 ]);
 
 const BLOCKED_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico',
-  '.pdf', '.zip', '.tar', '.gz', '.exe', '.dll',
-  '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.svg',
+  '.ico',
+  '.pdf',
+  '.zip',
+  '.tar',
+  '.gz',
+  '.exe',
+  '.dll',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.eot',
+  '.mp4',
+  '.mp3',
 ]);
 
 /** Build output and source maps: generated, so nobody reviews them. */
@@ -78,7 +93,9 @@ function isBinary(buffer: Buffer): boolean {
 function whitespaceRatio(text: string): number {
   if (text.length === 0) return 1;
   let spaces = 0;
-  for (const char of text) if (char === ' ' || char === '\t' || char === '\n' || char === '\r') spaces++;
+  for (const char of text)
+    if (char === ' ' || char === '\t' || char === '\n' || char === '\r')
+      spaces++;
   return spaces / text.length;
 }
 
@@ -91,8 +108,11 @@ function whitespaceRatio(text: string): number {
 export function isMinified(content: string): boolean {
   const lines = content.split(/\r?\n/);
   const dense = (text: string) => whitespaceRatio(text) < MIN_WHITESPACE_RATIO;
-  if (lines.some((line) => line.length > MAX_LINE_LENGTH && dense(line))) return true;
-  return content.length / lines.length > MAX_AVERAGE_LINE_LENGTH && dense(content);
+  if (lines.some((line) => line.length > MAX_LINE_LENGTH && dense(line)))
+    return true;
+  return (
+    content.length / lines.length > MAX_AVERAGE_LINE_LENGTH && dense(content)
+  );
 }
 
 export async function crawlRepository(baseDir: string): Promise<CrawledFile[]> {
@@ -104,7 +124,9 @@ export async function crawlRepository(baseDir: string): Promise<CrawledFile[]> {
 
     for (const entry of entries) {
       const fullPath = path.join(currentPath, entry.name);
-      const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+      const relativePath = relativeDir
+        ? `${relativeDir}/${entry.name}`
+        : entry.name;
 
       if (entry.isDirectory()) {
         if (!BLOCKED_DIRS.has(entry.name)) {
@@ -112,25 +134,32 @@ export async function crawlRepository(baseDir: string): Promise<CrawledFile[]> {
         }
       } else if (entry.isFile()) {
         // Skip explicitly blocked lockfiles
-        if (entry.name === 'package-lock.json' || entry.name === 'yarn.lock' || entry.name === 'pnpm-lock.yaml') {
+        if (
+          entry.name === 'package-lock.json' ||
+          entry.name === 'yarn.lock' ||
+          entry.name === 'pnpm-lock.yaml'
+        ) {
           continue;
         }
 
         const ext = path.extname(entry.name).toLowerCase();
-        
-        if (BLOCKED_EXTENSIONS.has(ext) || GENERATED_FILE_PATTERN.test(entry.name)) {
+
+        if (
+          BLOCKED_EXTENSIONS.has(ext) ||
+          GENERATED_FILE_PATTERN.test(entry.name)
+        ) {
           continue;
         }
 
         const stats = await fs.stat(fullPath);
-        
+
         if (stats.size === 0 || stats.size > MAX_FILE_SIZE) {
           continue;
         }
 
         // Read file to check for binary and extract content
         const buffer = await fs.readFile(fullPath);
-        
+
         if (isBinary(buffer)) {
           continue;
         }
@@ -149,7 +178,10 @@ export async function crawlRepository(baseDir: string): Promise<CrawledFile[]> {
           throw new Error('Repository exceeds the 500MB total size limit.');
         }
 
-        const contentHash = crypto.createHash('sha256').update(buffer).digest('hex');
+        const contentHash = crypto
+          .createHash('sha256')
+          .update(buffer)
+          .digest('hex');
 
         results.push({
           filePath: relativePath,

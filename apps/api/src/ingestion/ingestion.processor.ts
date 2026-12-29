@@ -2,7 +2,10 @@ import { InjectFlowProducer, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { FlowProducer, Job, UnrecoverableError } from 'bullmq';
 import type { Installation, Repository } from '@prisma/client';
-import { GithubAppAuth, InstallationUnavailableError } from '../github/github-app-auth.service';
+import {
+  GithubAppAuth,
+  InstallationUnavailableError,
+} from '../github/github-app-auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import * as fs from 'node:fs';
 import * as git from 'isomorphic-git';
@@ -12,7 +15,11 @@ import { errorMessage, isFinalAttempt } from '../indexing/index-failure';
 import { IndexRuns, indexRunId } from '../indexing/index-runs.service';
 import { INGESTION_QUEUE, type IngestJobData } from './ingestion-queue';
 import { planFileSync } from './file-sync';
-import { buildIndexingFlow, INDEXING_FLOW_PRODUCER, type SavedFile } from '../indexing/indexing-flow';
+import {
+  buildIndexingFlow,
+  INDEXING_FLOW_PRODUCER,
+  type SavedFile,
+} from '../indexing/indexing-flow';
 
 // Keep each INSERT well under Postgres' 65535 bind-parameter limit and avoid
 // building one giant query when a repo has hundreds of MB of source.
@@ -50,7 +57,8 @@ function batchFiles(files: CrawledFile[]): CrawledFile[][] {
   for (const file of files) {
     if (
       current.length > 0 &&
-      (current.length >= INSERT_BATCH_MAX_FILES || currentBytes + file.size > INSERT_BATCH_MAX_BYTES)
+      (current.length >= INSERT_BATCH_MAX_FILES ||
+        currentBytes + file.size > INSERT_BATCH_MAX_BYTES)
     ) {
       batches.push(current);
       current = [];
@@ -72,7 +80,8 @@ export class IngestionProcessor extends WorkerHost {
 
   constructor(
     private readonly prisma: PrismaService,
-    @InjectFlowProducer(INDEXING_FLOW_PRODUCER) private readonly flowProducer: FlowProducer,
+    @InjectFlowProducer(INDEXING_FLOW_PRODUCER)
+    private readonly flowProducer: FlowProducer,
     private readonly appAuth: GithubAppAuth,
     private readonly indexRuns: IndexRuns,
   ) {
@@ -91,16 +100,22 @@ export class IngestionProcessor extends WorkerHost {
     if (!repo.installation) {
       if (repo.isPrivate) {
         // No retry can fix a missing installation.
-        throw new UnrecoverableError(`${repo.fullName} is private and not part of any App installation`);
+        throw new UnrecoverableError(
+          `${repo.fullName} is private and not part of any App installation`,
+        );
       }
       return undefined;
     }
     if (repo.installation.suspendedAt) {
-      throw new UnrecoverableError(`The App installation for ${repo.fullName} is suspended`);
+      throw new UnrecoverableError(
+        `The App installation for ${repo.fullName} is suspended`,
+      );
     }
 
     try {
-      const token = await this.appAuth.getInstallationToken(repo.installation.githubInstallationId);
+      const token = await this.appAuth.getInstallationToken(
+        repo.installation.githubInstallationId,
+      );
       return () => ({ username: 'x-access-token', password: token });
     } catch (error) {
       if (error instanceof InstallationUnavailableError) {
@@ -121,7 +136,9 @@ export class IngestionProcessor extends WorkerHost {
     });
     if (!repo) {
       // Deleted while queued (e.g. removed from the App installation, Day 10): nothing to do.
-      this.logger.log(`Repo ${repositoryId} no longer exists; skipping ingestion`);
+      this.logger.log(
+        `Repo ${repositoryId} no longer exists; skipping ingestion`,
+      );
       return { skipped: 'repository deleted' };
     }
 
@@ -129,25 +146,58 @@ export class IngestionProcessor extends WorkerHost {
     // asked it to run once more when it ends, which picks up whatever this job was for.
     const claim = await this.indexRuns.claim(repositoryId, runId);
     if (claim !== 'claimed') {
-      this.logger.log(`Repo ${repo.fullName} ${claim === 'busy' ? 'is being indexed; a rerun is requested' : 'no longer exists'}`);
-      return { skipped: claim === 'busy' ? 'another run holds the repo' : 'repository deleted' };
+      this.logger.log(
+        `Repo ${repo.fullName} ${claim === 'busy' ? 'is being indexed; a rerun is requested' : 'no longer exists'}`,
+      );
+      return {
+        skipped:
+          claim === 'busy'
+            ? 'another run holds the repo'
+            : 'repository deleted',
+      };
     }
 
-    this.logger.log(`Starting ${full ? 'full' : 'incremental'} ingestion of ${repo.fullName} (run ${runId})`);
+    this.logger.log(
+      `Starting ${full ? 'full' : 'incremental'} ingestion of ${repo.fullName} (run ${runId})`,
+    );
     try {
       const onAuth = await this.cloneAuth(repo);
       const repoUrl = `https://github.com/${repo.fullName}.git`;
 
-      await job.updateProgress({ phase: 'cloning', message: 'Starting clone...', progress: 0 });
+      await job.updateProgress({
+        phase: 'cloning',
+        message: 'Starting clone...',
+        progress: 0,
+      });
       // Always the branch's newest commit, not the commit a push mentioned: a late or
       // duplicate push then still indexes the latest code.
-      await git.clone({ fs, http, dir: clonePath, url: repoUrl, depth: 1, singleBranch: true, onAuth });
-      const commitSha = await git.resolveRef({ fs, dir: clonePath, ref: 'HEAD' });
+      await git.clone({
+        fs,
+        http,
+        dir: clonePath,
+        url: repoUrl,
+        depth: 1,
+        singleBranch: true,
+        onAuth,
+      });
+      const commitSha = await git.resolveRef({
+        fs,
+        dir: clonePath,
+        ref: 'HEAD',
+      });
 
-      await job.updateProgress({ phase: 'crawling', message: 'Crawling repository files...', progress: 30 });
+      await job.updateProgress({
+        phase: 'crawling',
+        message: 'Crawling repository files...',
+        progress: 30,
+      });
       const crawled = await crawlRepository(clonePath);
 
-      await job.updateProgress({ phase: 'saving', message: `Comparing ${crawled.length} files...`, progress: 50 });
+      await job.updateProgress({
+        phase: 'saving',
+        message: `Comparing ${crawled.length} files...`,
+        progress: 50,
+      });
       const sync = await this.syncFiles(repositoryId, crawled, full);
       this.logger.log(
         `${repo.fullName} at ${commitSha.slice(0, 7)}: ${sync.added} added, ${sync.changed} changed, ` +
@@ -162,8 +212,12 @@ export class IngestionProcessor extends WorkerHost {
 
       // The last step that can fail, so a retry of this job never starts a second flow.
       // finalize-index ends the run once every batch is chunked and embedded.
-      const flow = await this.flowProducer.add(buildIndexingFlow(repositoryId, runId, commitSha, sync.toIndex));
-      this.logger.log(`Indexing flow ${flow.job.id}: ${flow.children?.length ?? 0} batches for ${sync.toIndex.length} files`);
+      const flow = await this.flowProducer.add(
+        buildIndexingFlow(repositoryId, runId, commitSha, sync.toIndex),
+      );
+      this.logger.log(
+        `Indexing flow ${flow.job.id}: ${flow.children?.length ?? 0} batches for ${sync.toIndex.length} files`,
+      );
       return { ...counts(sync), commitSha, flowJobId: flow.job.id };
     } catch (error) {
       this.logger.error(
@@ -190,7 +244,11 @@ export class IngestionProcessor extends WorkerHost {
    * `full` re-chunks every file (e.g. after the chunker changed); embeddings are still
    * reused wherever a chunk's text is unchanged.
    */
-  private async syncFiles(repositoryId: string, crawled: CrawledFile[], full: boolean): Promise<FileSync> {
+  private async syncFiles(
+    repositoryId: string,
+    crawled: CrawledFile[],
+    full: boolean,
+  ): Promise<FileSync> {
     const existing = await this.prisma.sourceFile.findMany({
       where: { repoId: repositoryId },
       select: { id: true, filePath: true, contentHash: true },
@@ -198,7 +256,9 @@ export class IngestionProcessor extends WorkerHost {
     const plan = planFileSync(existing, crawled, full);
 
     if (plan.removedIds.length > 0) {
-      await this.prisma.sourceFile.deleteMany({ where: { id: { in: plan.removedIds } } });
+      await this.prisma.sourceFile.deleteMany({
+        where: { id: { in: plan.removedIds } },
+      });
     }
 
     const toIndex: SavedFile[] = [];
@@ -212,17 +272,32 @@ export class IngestionProcessor extends WorkerHost {
           }),
         ),
       );
-      toIndex.push(...batch.map((file) => ({ id: ids.get(file.filePath)!, size: file.size })));
+      toIndex.push(
+        ...batch.map((file) => ({
+          id: ids.get(file.filePath)!,
+          size: file.size,
+        })),
+      );
     }
 
     for (const batch of batchFiles(plan.added)) {
       // createManyAndReturn: the chunk jobs need the new rows' IDs.
       const saved = await this.prisma.sourceFile.createManyAndReturn({
         select: { id: true, filePath: true },
-        data: batch.map((file) => ({ repoId: repositoryId, ...fileColumns(file) })),
+        data: batch.map((file) => ({
+          repoId: repositoryId,
+          ...fileColumns(file),
+        })),
       });
-      const sizeByPath = new Map(batch.map((file) => [file.filePath, file.size]));
-      toIndex.push(...saved.map((row) => ({ id: row.id, size: sizeByPath.get(row.filePath) ?? 0 })));
+      const sizeByPath = new Map(
+        batch.map((file) => [file.filePath, file.size]),
+      );
+      toIndex.push(
+        ...saved.map((row) => ({
+          id: row.id,
+          size: sizeByPath.get(row.filePath) ?? 0,
+        })),
+      );
     }
 
     return {

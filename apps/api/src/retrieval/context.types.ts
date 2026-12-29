@@ -46,7 +46,10 @@ export interface HunkNeighbours {
 /** Everything retrieved for one review (Days 13–14). Day 15 ranks and trims it. */
 export interface PullRequestContext {
   /** Head-version chunks that the diff touches. */
-  changed: (ContextChunk & { addedLines: number; referencedSymbols: string[] })[];
+  changed: (ContextChunk & {
+    addedLines: number;
+    referencedSymbols: string[];
+  })[];
   /** Symbols the base version defined and the head version doesn't. */
   removedSymbols: { filePath: string; symbol: string }[];
   /** Who uses each changed or removed symbol. */

@@ -23,7 +23,9 @@ export class IngestionService {
 
     // With an installation, ask GitHub as that installation (Day 9): private repos work,
     // and the rate limit is the installation's, not the anonymous 60/hour.
-    const token = installationId ? await this.installationToken(installationId) : undefined;
+    const token = installationId
+      ? await this.installationToken(installationId)
+      : undefined;
 
     // The client only tells us which repo; GitHub tells us what it is.
     const gh = await this.github.getRepository(owner, repoName, token);
@@ -64,9 +66,15 @@ export class IngestionService {
   }
 
   /** Queue an ingestion job for a repo row that already exists (Day 10's installation sync uses this). */
-  async enqueue(repositoryId: string, fullName: string, options: { full?: boolean } = {}): Promise<void> {
+  async enqueue(
+    repositoryId: string,
+    fullName: string,
+    options: { full?: boolean } = {},
+  ): Promise<void> {
     await this.indexRuns.request(repositoryId, options);
-    this.logger.log(`Queued ingestion job for repo: ${repositoryId} (${fullName})`);
+    this.logger.log(
+      `Queued ingestion job for repo: ${repositoryId} (${fullName})`,
+    );
   }
 
   /**
@@ -76,20 +84,28 @@ export class IngestionService {
    */
   async handlePush(push: PushEvent): Promise<string> {
     if (push.deleted) return 'branch deleted; ignored';
-    if (push.ref !== `refs/heads/${push.defaultBranch}`) return `push to ${push.ref}, not the default branch; ignored`;
+    if (push.ref !== `refs/heads/${push.defaultBranch}`)
+      return `push to ${push.ref}, not the default branch; ignored`;
 
-    const repo = await this.prisma.repository.findUnique({ where: { githubRepoId: push.githubRepoId } });
+    const repo = await this.prisma.repository.findUnique({
+      where: { githubRepoId: push.githubRepoId },
+    });
     if (!repo) return 'repository not indexed; ignored';
-    if (repo.indexedCommitSha === push.after) return `already indexed at ${push.after.slice(0, 7)}`;
+    if (repo.indexedCommitSha === push.after)
+      return `already indexed at ${push.after.slice(0, 7)}`;
 
     await this.enqueue(repo.id, repo.fullName);
     return `re-index queued for ${repo.fullName} (head ${push.after.slice(0, 7)})`;
   }
 
   private async installationToken(installationId: string): Promise<string> {
-    const installation = await this.prisma.installation.findUnique({ where: { id: installationId } });
+    const installation = await this.prisma.installation.findUnique({
+      where: { id: installationId },
+    });
     if (!installation) {
-      throw new BadRequestException(`Installation ${installationId} does not exist`);
+      throw new BadRequestException(
+        `Installation ${installationId} does not exist`,
+      );
     }
     return this.appAuth.getInstallationToken(installation.githubInstallationId);
   }

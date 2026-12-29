@@ -313,7 +313,11 @@ describe('buildReviewContext', () => {
     });
     expect(batches).toHaveLength(1);
     expect(batches[0].omitted).toEqual([
-      { filePath: 'src/huge.ts', newStart: 1, lines: expect.any(Number) },
+      {
+        filePath: 'src/huge.ts',
+        newStart: 1,
+        lines: expect.any(Number) as unknown,
+      },
     ]);
     expect(batches[0].prompt).toMatch(
       /… \d+ more lines of this hunk not shown/,

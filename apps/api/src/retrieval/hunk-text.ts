@@ -18,14 +18,27 @@ export interface HunkQuery {
  * the symbol. Lines are added until the token budget is reached; the model would cut
  * the rest off anyway.
  */
-export function hunkQuery(filePath: string, hunk: DiffHunk, countTokens: (text: string) => number, maxTokens: number): HunkQuery | null {
-  const newLines = hunk.lines.filter((line) => line.type !== 'del').map((line) => line.text);
+export function hunkQuery(
+  filePath: string,
+  hunk: DiffHunk,
+  countTokens: (text: string) => number,
+  maxTokens: number,
+): HunkQuery | null {
+  const newLines = hunk.lines
+    .filter((line) => line.type !== 'del')
+    .map((line) => line.text);
   if (!newLines.some((line) => line.trim() !== '')) return null; // a pure deletion: nothing new to compare
 
   const symbolName = hunk.section.trim() || null;
-  let text = buildEmbeddingText({ filePath, symbolName, content: newLines[0] }, countTokens);
+  let text = buildEmbeddingText(
+    { filePath, symbolName, content: newLines[0] },
+    countTokens,
+  );
   for (let end = 2; end <= newLines.length; end++) {
-    const longer = buildEmbeddingText({ filePath, symbolName, content: newLines.slice(0, end).join('\n') }, countTokens);
+    const longer = buildEmbeddingText(
+      { filePath, symbolName, content: newLines.slice(0, end).join('\n') },
+      countTokens,
+    );
     if (countTokens(longer) > maxTokens) break;
     text = longer;
   }
@@ -42,7 +55,11 @@ export function hunkQueries(
 ): HunkQuery[] {
   return files
     .filter((file) => file.notReviewed === null)
-    .flatMap((file) => file.hunks.map((hunk) => hunkQuery(file.path, hunk, countTokens, maxTokens)))
+    .flatMap((file) =>
+      file.hunks.map((hunk) =>
+        hunkQuery(file.path, hunk, countTokens, maxTokens),
+      ),
+    )
     .filter((query): query is HunkQuery => query !== null)
     .sort((a, b) => b.changes - a.changes)
     .slice(0, max);

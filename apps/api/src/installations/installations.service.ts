@@ -6,7 +6,11 @@ import { IngestionService } from '../ingestion/ingestion.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export type SyncResult =
-  | { status: 'deleted'; githubInstallationId: string; repositoriesRemoved: number }
+  | {
+      status: 'deleted';
+      githubInstallationId: string;
+      repositoriesRemoved: number;
+    }
   | { status: 'suspended'; githubInstallationId: string; accountLogin: string }
   | {
       status: 'synced';
@@ -48,7 +52,10 @@ export class InstallationsService {
 
   async sync(githubInstallationId: bigint): Promise<SyncResult> {
     const id = githubInstallationId.toString();
-    const current = await this.github.getInstallation(githubInstallationId, this.appAuth.createAppJwt());
+    const current = await this.github.getInstallation(
+      githubInstallationId,
+      this.appAuth.createAppJwt(),
+    );
 
     // 1. Gone on GitHub (uninstalled): delete it here. The foreign keys cascade to its
     //    repositories, their files and chunks, and reviews.
@@ -58,10 +65,18 @@ export class InstallationsService {
         where: { githubInstallationId },
         select: { _count: { select: { repositories: true } } },
       });
-      await this.prisma.installation.deleteMany({ where: { githubInstallationId } });
+      await this.prisma.installation.deleteMany({
+        where: { githubInstallationId },
+      });
       const repositoriesRemoved = installation?._count.repositories ?? 0;
-      this.logger.log(`Installation ${id} no longer exists; deleted it and ${repositoriesRemoved} repositories`);
-      return { status: 'deleted', githubInstallationId: id, repositoriesRemoved };
+      this.logger.log(
+        `Installation ${id} no longer exists; deleted it and ${repositoriesRemoved} repositories`,
+      );
+      return {
+        status: 'deleted',
+        githubInstallationId: id,
+        repositoriesRemoved,
+      };
     }
 
     // 2. Exists: record it as it is now (account renames, suspension included).
@@ -80,8 +95,14 @@ export class InstallationsService {
     //    and the unsuspend event will sync again.
     if (current.suspendedAt) {
       this.appAuth.invalidateInstallationToken(githubInstallationId);
-      this.logger.log(`Installation ${id} (${current.accountLogin}) is suspended; repositories kept, nothing indexed`);
-      return { status: 'suspended', githubInstallationId: id, accountLogin: current.accountLogin };
+      this.logger.log(
+        `Installation ${id} (${current.accountLogin}) is suspended; repositories kept, nothing indexed`,
+      );
+      return {
+        status: 'suspended',
+        githubInstallationId: id,
+        accountLogin: current.accountLogin,
+      };
     }
 
     // 4. Match the repositories to what the installation can access right now.
@@ -93,7 +114,12 @@ export class InstallationsService {
       `Synced installation ${id} (${current.accountLogin}): ${repos.length} repos, ` +
         `${result.added.length} added, ${result.linked.length} linked, ${result.removed} removed`,
     );
-    return { status: 'synced', githubInstallationId: id, accountLogin: current.accountLogin, ...result };
+    return {
+      status: 'synced',
+      githubInstallationId: id,
+      accountLogin: current.accountLogin,
+      ...result,
+    };
   }
 
   private async syncRepositories(installationId: string, repos: GithubRepo[]) {
@@ -127,11 +153,13 @@ export class InstallationsService {
             installationId,
           },
         });
-        if (existing.installationId !== installationId) linked.push(repo.fullName);
+        if (existing.installationId !== installationId)
+          linked.push(repo.fullName);
         continue;
       }
 
-      if (await this.createAndIngest(installationId, repo)) added.push(repo.fullName);
+      if (await this.createAndIngest(installationId, repo))
+        added.push(repo.fullName);
     }
 
     // Repos of this installation that it can no longer access: removed from the
@@ -144,7 +172,10 @@ export class InstallationsService {
   }
 
   /** False if another sync created the row first; that sync queues the ingestion. */
-  private async createAndIngest(installationId: string, repo: GithubRepo): Promise<boolean> {
+  private async createAndIngest(
+    installationId: string,
+    repo: GithubRepo,
+  ): Promise<boolean> {
     let row: { id: string; fullName: string };
     try {
       // create, not upsert: of two syncs racing on a new repo, the unique index lets
@@ -154,7 +185,11 @@ export class InstallationsService {
         select: { id: true, fullName: true },
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        return false;
       throw error;
     }
 
@@ -164,7 +199,9 @@ export class InstallationsService {
       // Compensate (as on Day 8): without a queued job, the row would sit at QUEUED
       // forever, and the next sync would skip it as already known. Removing it lets the
       // retried webhook job create and queue it again.
-      await this.prisma.repository.delete({ where: { id: row.id } }).catch(() => undefined);
+      await this.prisma.repository
+        .delete({ where: { id: row.id } })
+        .catch(() => undefined);
       throw error;
     }
     return true;

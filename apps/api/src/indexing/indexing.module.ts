@@ -9,7 +9,10 @@ import { IndexingProcessor } from './indexing.processor';
 /** Workers for the indexing flow that IngestionProcessor starts (Days 5–6), and the per-repo lease (Day 11). */
 @Module({
   imports: [
-    BullModule.registerQueue({ name: INDEXING_QUEUE }, { name: EMBEDDING_QUEUE }),
+    BullModule.registerQueue(
+      { name: INDEXING_QUEUE },
+      { name: EMBEDDING_QUEUE },
+    ),
     // IndexRuns queues the follow-up run when a repo changed during indexing.
     BullModule.registerQueue({ name: INGESTION_QUEUE }),
   ],

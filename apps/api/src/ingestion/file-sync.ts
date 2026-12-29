@@ -20,15 +20,25 @@ export interface FileSyncPlan {
  * what changed: that needs no history, so a force-push or a missed webhook can't
  * confuse it.
  */
-export function planFileSync(existing: readonly ExistingFile[], crawled: readonly CrawledFile[], full = false): FileSyncPlan {
+export function planFileSync(
+  existing: readonly ExistingFile[],
+  crawled: readonly CrawledFile[],
+  full = false,
+): FileSyncPlan {
   const byPath = new Map(existing.map((row) => [row.filePath, row]));
-  const plan: FileSyncPlan = { added: [], changed: [], removedIds: [], unchanged: 0 };
+  const plan: FileSyncPlan = {
+    added: [],
+    changed: [],
+    removedIds: [],
+    unchanged: 0,
+  };
 
   for (const file of crawled) {
     const row = byPath.get(file.filePath);
     byPath.delete(file.filePath);
     if (!row) plan.added.push(file);
-    else if (full || row.contentHash !== file.contentHash) plan.changed.push({ id: row.id, file });
+    else if (full || row.contentHash !== file.contentHash)
+      plan.changed.push({ id: row.id, file });
     else plan.unchanged++;
   }
   // What's left in the map wasn't in the crawl: deleted, renamed away, or now filtered out.

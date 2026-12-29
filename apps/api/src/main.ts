@@ -8,7 +8,9 @@ import { EnvironmentVariables } from './env.validation';
 
 async function bootstrap() {
   // Body parsing is set up by hand (bodyParser: false) because one route needs it different.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+  });
 
   // GitHub webhooks: keep the exact bytes (req.body is a Buffer), because the signature
   // covers them (Day 8). Registered first, so the JSON parser below skips this route.
@@ -19,16 +21,16 @@ async function bootstrap() {
   app.use(json({ limit: '100kb' }));
   app.use(urlencoded({ extended: true, limit: '100kb' }));
 
- app.useGlobalPipes(
+  app.useGlobalPipes(
     new ValidationPipe({
-      whitelist: true,           // Strip properties not in the DTO
+      whitelist: true, // Strip properties not in the DTO
       forbidNonWhitelisted: true, // Throw if unknown properties are sent
-      transform: true,           // Auto-transform payloads to DTO instances
+      transform: true, // Auto-transform payloads to DTO instances
     }),
   );
 
   const configService = app.get(ConfigService<EnvironmentVariables, true>);
-  const port = configService.getOrThrow('API_PORT');
+  const port = configService.getOrThrow('API_PORT', { infer: true });
   await app.listen(port);
 }
-bootstrap();
+void bootstrap();

@@ -1,4 +1,11 @@
-import { Controller, Headers, HttpStatus, Post, Req, Res } from '@nestjs/common';
+import {
+  Controller,
+  Headers,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { WebhooksService } from './webhooks.service';
 import type { ReceiveResult } from './webhook.types';
@@ -20,11 +27,18 @@ export class WebhooksController {
     @Headers('x-hub-signature-256') signature: string | undefined,
   ): Promise<ReceiveResult> {
     const rawBody = Buffer.isBuffer(req.body) ? req.body : undefined;
-    const result = await this.webhooks.receive({ deliveryId, event, signature, rawBody });
+    const result = await this.webhooks.receive({
+      deliveryId,
+      event,
+      signature,
+      rawBody,
+    });
 
     // 202: accepted, work happens later. 200 for a duplicate: nothing more will happen,
     // but GitHub must still see success, or it shows the delivery as failed.
-    res.status(result.status === 'queued' ? HttpStatus.ACCEPTED : HttpStatus.OK);
+    res.status(
+      result.status === 'queued' ? HttpStatus.ACCEPTED : HttpStatus.OK,
+    );
     return result;
   }
 }

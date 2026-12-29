@@ -10,7 +10,12 @@ import { WebhooksService } from './webhooks.service';
 
 /** POST /webhooks/github and the worker behind it (Day 8). */
 @Module({
-  imports: [BullModule.registerQueue({ name: WEBHOOKS_QUEUE }), InstallationsModule, IngestionModule, ReviewsModule],
+  imports: [
+    BullModule.registerQueue({ name: WEBHOOKS_QUEUE }),
+    InstallationsModule,
+    IngestionModule,
+    ReviewsModule,
+  ],
   controllers: [WebhooksController],
   providers: [WebhooksService, WebhooksProcessor],
 })

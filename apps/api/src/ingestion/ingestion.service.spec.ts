@@ -74,15 +74,22 @@ describe('IngestionService', () => {
       status: 'QUEUED',
     });
 
-    expect(github.getRepository).toHaveBeenCalledWith('owner', 'repo', undefined);
+    expect(github.getRepository).toHaveBeenCalledWith(
+      'owner',
+      'repo',
+      undefined,
+    );
     expect(prisma.repository.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { githubRepoId: BigInt(12345) },
-        create: expect.objectContaining({ ...ghRepo, indexStatus: 'QUEUED' }),
+        create: expect.objectContaining({
+          ...ghRepo,
+          indexStatus: 'QUEUED',
+        }) as unknown,
         update: expect.objectContaining({
           fullName: 'owner/repo',
           indexStatus: 'QUEUED',
-        }),
+        }) as unknown,
       }),
     );
     // Asked for by hand: a full re-index (Day 11).
@@ -100,29 +107,46 @@ describe('IngestionService', () => {
   });
 
   it('asks GitHub as the installation when one is given, so private repos work (Day 9)', async () => {
-    prisma.installation.findUnique.mockResolvedValue({ id: 'inst-1', githubInstallationId: BigInt(777) });
+    prisma.installation.findUnique.mockResolvedValue({
+      id: 'inst-1',
+      githubInstallationId: BigInt(777),
+    });
     appAuth.getInstallationToken.mockResolvedValue('ghs_token');
     github.getRepository.mockResolvedValue({ ...ghRepo, isPrivate: true });
-    prisma.repository.upsert.mockResolvedValue({ id: 'repo-1', fullName: 'owner/repo', indexStatus: 'QUEUED' });
+    prisma.repository.upsert.mockResolvedValue({
+      id: 'repo-1',
+      fullName: 'owner/repo',
+      indexStatus: 'QUEUED',
+    });
 
     await service.ingest('https://github.com/owner/repo', 'inst-1');
 
     expect(appAuth.getInstallationToken).toHaveBeenCalledWith(BigInt(777));
-    expect(github.getRepository).toHaveBeenCalledWith('owner', 'repo', 'ghs_token');
+    expect(github.getRepository).toHaveBeenCalledWith(
+      'owner',
+      'repo',
+      'ghs_token',
+    );
   });
 
   it('rejects an unknown installationId with a 400 before asking GitHub', async () => {
     prisma.installation.findUnique.mockResolvedValue(null);
 
     await expect(
-      service.ingest('https://github.com/owner/repo', '01928c3e-0000-7000-8000-000000000000'),
+      service.ingest(
+        'https://github.com/owner/repo',
+        '01928c3e-0000-7000-8000-000000000000',
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(github.getRepository).not.toHaveBeenCalled();
     expect(indexRuns.request).not.toHaveBeenCalled();
   });
 
   it('turns an installation deleted mid-request (FK violation) into a 400', async () => {
-    prisma.installation.findUnique.mockResolvedValue({ id: 'inst-1', githubInstallationId: BigInt(777) });
+    prisma.installation.findUnique.mockResolvedValue({
+      id: 'inst-1',
+      githubInstallationId: BigInt(777),
+    });
     appAuth.getInstallationToken.mockResolvedValue('ghs_token');
     github.getRepository.mockResolvedValue(ghRepo);
     prisma.repository.upsert.mockRejectedValue(
@@ -149,21 +173,35 @@ describe('IngestionService', () => {
       after: 'b'.repeat(40),
       deleted: false,
     };
-    const indexed = { id: 'repo-1', fullName: 'owner/repo', indexedCommitSha: 'a'.repeat(40) };
+    const indexed = {
+      id: 'repo-1',
+      fullName: 'owner/repo',
+      indexedCommitSha: 'a'.repeat(40),
+    };
 
     it('queues an incremental re-index for a push to the default branch', async () => {
       prisma.repository.findUnique.mockResolvedValue(indexed);
-      await expect(service.handlePush(push)).resolves.toMatch(/re-index queued/);
-      expect(prisma.repository.findUnique).toHaveBeenCalledWith({ where: { githubRepoId: 12345n } });
+      await expect(service.handlePush(push)).resolves.toMatch(
+        /re-index queued/,
+      );
+      expect(prisma.repository.findUnique).toHaveBeenCalledWith({
+        where: { githubRepoId: 12345n },
+      });
       expect(indexRuns.request).toHaveBeenCalledWith('repo-1', {});
     });
 
     it.each([
-      ['another branch', { ref: 'refs/heads/feature' }, /not the default branch/],
+      [
+        'another branch',
+        { ref: 'refs/heads/feature' },
+        /not the default branch/,
+      ],
       ['a tag', { ref: 'refs/tags/v1.0' }, /not the default branch/],
       ['a branch deletion', { deleted: true }, /branch deleted/],
     ])('ignores %s', async (_name, change, note) => {
-      await expect(service.handlePush({ ...push, ...change })).resolves.toMatch(note);
+      await expect(service.handlePush({ ...push, ...change })).resolves.toMatch(
+        note,
+      );
       expect(indexRuns.request).not.toHaveBeenCalled();
     });
 
@@ -174,8 +212,13 @@ describe('IngestionService', () => {
     });
 
     it('ignores a push it has already indexed (a late redelivery)', async () => {
-      prisma.repository.findUnique.mockResolvedValue({ ...indexed, indexedCommitSha: push.after });
-      await expect(service.handlePush(push)).resolves.toMatch(/already indexed/);
+      prisma.repository.findUnique.mockResolvedValue({
+        ...indexed,
+        indexedCommitSha: push.after,
+      });
+      await expect(service.handlePush(push)).resolves.toMatch(
+        /already indexed/,
+      );
       expect(indexRuns.request).not.toHaveBeenCalled();
     });
   });

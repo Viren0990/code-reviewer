@@ -10,8 +10,11 @@ export interface PushEvent {
 }
 
 /** Reads a push payload, or returns null if it lacks what we need. */
-export function parsePushEvent(payload: Record<string, unknown>): PushEvent | null {
-  const repository = payload.repository as { id?: unknown; default_branch?: unknown } | undefined;
+export function parsePushEvent(
+  payload: Record<string, unknown>,
+): PushEvent | null {
+  const repository = payload.repository as
+    { id?: unknown; default_branch?: unknown } | undefined;
   const { ref, after, deleted } = payload;
   if (
     typeof repository?.id !== 'number' ||

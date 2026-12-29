@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
-import { EMBEDDING_HEADER_MAX_TOKENS } from "./embedding.config";
+import { createHash } from 'node:crypto';
+import { EMBEDDING_HEADER_MAX_TOKENS } from './embedding.config';
 
 export interface EmbeddableChunk {
-    filePath: string;
-    symbolName: string | null;
-    content: string;
+  filePath: string;
+  symbolName: string | null;
+  content: string;
 }
 
 /**
@@ -13,21 +13,27 @@ export interface EmbeddableChunk {
  * never spells out "ingestion". Long paths lose their leading folders until the header
  * fits its token budget; the end of a path is the informative part.
  */
-function header(chunk: EmbeddableChunk, countTokens: (text: string) => number): string {
-    const symbol = chunk.symbolName ? `\nsymbol: ${chunk.symbolName}` : "";
-    const parts = chunk.filePath.split("/");
+function header(
+  chunk: EmbeddableChunk,
+  countTokens: (text: string) => number,
+): string {
+  const symbol = chunk.symbolName ? `\nsymbol: ${chunk.symbolName}` : '';
+  const parts = chunk.filePath.split('/');
 
-    for (let first = 0; first < parts.length; first++) {
-        const shown = (first > 0 ? ".../" : "") + parts.slice(first).join("/");
-        const text = `file: ${shown}${symbol}`;
-        if (countTokens(text) <= EMBEDDING_HEADER_MAX_TOKENS) return text;
-    }
-    return `file: ${parts[parts.length - 1]}`; // only an absurdly long symbol name gets here
+  for (let first = 0; first < parts.length; first++) {
+    const shown = (first > 0 ? '.../' : '') + parts.slice(first).join('/');
+    const text = `file: ${shown}${symbol}`;
+    if (countTokens(text) <= EMBEDDING_HEADER_MAX_TOKENS) return text;
+  }
+  return `file: ${parts[parts.length - 1]}`; // only an absurdly long symbol name gets here
 }
 
 /** Exactly the text the model embeds for a chunk: header, blank line, code. */
-export function buildEmbeddingText(chunk: EmbeddableChunk, countTokens: (text: string) => number): string {
-    return `${header(chunk, countTokens)}\n\n${chunk.content}`;
+export function buildEmbeddingText(
+  chunk: EmbeddableChunk,
+  countTokens: (text: string) => number,
+): string {
+  return `${header(chunk, countTokens)}\n\n${chunk.content}`;
 }
 
 /**
@@ -37,5 +43,5 @@ export function buildEmbeddingText(chunk: EmbeddableChunk, countTokens: (text: s
  * changes its header, and so its vector.
  */
 export function hashEmbeddingText(text: string): string {
-    return createHash("sha256").update(text).digest("hex");
+  return createHash('sha256').update(text).digest('hex');
 }

@@ -1,13 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import type { ContextChunk, SymbolCallers, SymbolDefinitions } from './context.types';
+import type {
+  ContextChunk,
+  SymbolCallers,
+  SymbolDefinitions,
+} from './context.types';
 
 /** Callers and definitions returned per symbol. Enough to see a pattern, cheap to send. */
 export const CALLERS_PER_SYMBOL = 5;
 export const DEFINITIONS_PER_SYMBOL = 2;
 
 /** Tests come after source when callers are cut to the first few (the Day 6 finding). */
-export const TEST_PATH_PATTERN = '(^|/)(test|tests|__tests__|spec|specs)/|\\.(test|spec)\\.[a-z]+$';
+export const TEST_PATH_PATTERN =
+  '(^|/)(test|tests|__tests__|spec|specs)/|\\.(test|spec)\\.[a-z]+$';
 const TEST_PATH = new RegExp(TEST_PATH_PATTERN);
 
 export function isTestPath(filePath: string): boolean {
@@ -32,7 +37,15 @@ interface Row {
 
 function toChunk(row: Row): ContextChunk {
   const { filePath, startLine, endLine, symbolName, kind, content } = row;
-  return { filePath, startLine, endLine, symbolName, kind, content, source: 'index' };
+  return {
+    filePath,
+    startLine,
+    endLine,
+    symbolName,
+    kind,
+    content,
+    source: 'index',
+  };
 }
 
 function group(rows: Row[], symbols: readonly string[]): Map<string, Row[]> {
@@ -59,7 +72,12 @@ export class GraphRetrieval {
    * LATERAL runs the inner query once per symbol, so each gets its own LIMIT; count(*)
    * OVER () is computed before the LIMIT, so it's the full number of callers.
    */
-  async callersOf(repoId: string, symbols: readonly string[], excludePaths: readonly string[], limit = CALLERS_PER_SYMBOL): Promise<SymbolCallers[]> {
+  async callersOf(
+    repoId: string,
+    symbols: readonly string[],
+    excludePaths: readonly string[],
+    limit = CALLERS_PER_SYMBOL,
+  ): Promise<SymbolCallers[]> {
     if (symbols.length === 0) return [];
     const rows = await this.prisma.$queryRaw<Row[]>`
       SELECT s.symbol, hit.*
@@ -97,7 +115,10 @@ export class GraphRetrieval {
     repoId: string,
     symbols: readonly string[],
     excludePaths: readonly string[],
-    { includeTests = true, limit = DEFINITIONS_PER_SYMBOL }: { includeTests?: boolean; limit?: number } = {},
+    {
+      includeTests = true,
+      limit = DEFINITIONS_PER_SYMBOL,
+    }: { includeTests?: boolean; limit?: number } = {},
   ): Promise<SymbolDefinitions[]> {
     if (symbols.length === 0) return [];
     const rows = await this.prisma.$queryRaw<Row[]>`
@@ -127,9 +148,14 @@ export class GraphRetrieval {
   }
 
   /** Symbol names the index has for these files: the base version's definitions. */
-  async indexedSymbolsByPath(repoId: string, paths: readonly string[]): Promise<Map<string, string[]>> {
+  async indexedSymbolsByPath(
+    repoId: string,
+    paths: readonly string[],
+  ): Promise<Map<string, string[]>> {
     if (paths.length === 0) return new Map();
-    const rows = await this.prisma.$queryRaw<{ filePath: string; symbols: string[] }[]>`
+    const rows = await this.prisma.$queryRaw<
+      { filePath: string; symbols: string[] }[]
+    >`
       SELECT f.file_path AS "filePath", array_agg(DISTINCT c.symbol_name) AS symbols
       FROM code_chunks c JOIN source_files f ON f.id = c.file_id
       WHERE c.repo_id = ${repoId}::uuid AND f.file_path = ANY(${paths}::text[]) AND c.symbol_name IS NOT NULL

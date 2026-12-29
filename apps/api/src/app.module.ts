@@ -17,7 +17,9 @@ import { EnvironmentVariables, validate } from './env.validation';
     }),
     BullModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (configService: ConfigService<EnvironmentVariables, true>) => {
+      useFactory: (
+        configService: ConfigService<EnvironmentVariables, true>,
+      ) => {
         return {
           connection: {
             host: configService.getOrThrow('REDIS_HOST'),

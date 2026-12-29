@@ -1,20 +1,20 @@
-import path from "node:path";
-import { Parser, Language, Query } from "web-tree-sitter";
+import path from 'node:path';
+import { Parser, Language, Query } from 'web-tree-sitter';
 
-export type GrammarId = "typescript" | "tsx" | "javascript" | "python";
+export type GrammarId = 'typescript' | 'tsx' | 'javascript' | 'python';
 
 interface GrammarConfig {
-    wasmModule: string;
-    querySource: string;
-    referenceQuerySource: string;
+  wasmModule: string;
+  querySource: string;
+  referenceQuerySource: string;
 }
 
 export interface LoadedGrammar {
-    id: GrammarId,
-    language: Language,
-    query: Query,
-    /** Every capture is a reference (`@ref`); see references.ts for what gets filtered out. */
-    referenceQuery: Query
+  id: GrammarId;
+  language: Language;
+  query: Query;
+  /** Every capture is a reference (`@ref`); see references.ts for what gets filtered out. */
+  referenceQuery: Query;
 }
 
 // Capture names map to ChunkKind in chunker.ts: definition.function → FUNCTION,
@@ -34,7 +34,7 @@ const TYPESCRIPT_QUERY = `
 (type_alias_declaration name: (type_identifier) @name) @definition.type
 (enum_declaration name: (identifier) @name) @definition.type
 `;
- 
+
 const JAVASCRIPT_QUERY = `
 (function_declaration name: (identifier) @name) @definition.function
 (generator_function_declaration name: (identifier) @name) @definition.function
@@ -50,7 +50,7 @@ const JAVASCRIPT_QUERY = `
 ] @definition.function
 (class_declaration name: (identifier) @name) @definition.class
 `;
- 
+
 const PYTHON_QUERY = `
 (function_definition name: (identifier) @name) @definition.function
 (class_definition name: (identifier) @name) @definition.class
@@ -93,37 +93,36 @@ const PYTHON_REFERENCES = `
 `;
 
 export const grammars: Record<GrammarId, GrammarConfig> = {
-    typescript: {
-        wasmModule: "tree-sitter-typescript/tree-sitter-typescript.wasm",
-        querySource: TYPESCRIPT_QUERY,
-        referenceQuerySource: TYPESCRIPT_REFERENCES
-    },
-    // The TSX grammar ships inside tree-sitter-typescript; there is no tree-sitter-tsx package.
-    tsx: {
-        wasmModule: "tree-sitter-typescript/tree-sitter-tsx.wasm",
-        querySource: TYPESCRIPT_QUERY,
-        referenceQuerySource: TYPESCRIPT_REFERENCES + JSX_REFERENCES
-    },
-    javascript: {
-        wasmModule: "tree-sitter-javascript/tree-sitter-javascript.wasm",
-        querySource: JAVASCRIPT_QUERY,
-        referenceQuerySource: JS_COMMON_REFERENCES + JSX_REFERENCES
-    },
-    python: {
-        wasmModule: "tree-sitter-python/tree-sitter-python.wasm",
-        querySource: PYTHON_QUERY,
-        referenceQuerySource: PYTHON_REFERENCES
-    }
+  typescript: {
+    wasmModule: 'tree-sitter-typescript/tree-sitter-typescript.wasm',
+    querySource: TYPESCRIPT_QUERY,
+    referenceQuerySource: TYPESCRIPT_REFERENCES,
+  },
+  // The TSX grammar ships inside tree-sitter-typescript; there is no tree-sitter-tsx package.
+  tsx: {
+    wasmModule: 'tree-sitter-typescript/tree-sitter-tsx.wasm',
+    querySource: TYPESCRIPT_QUERY,
+    referenceQuerySource: TYPESCRIPT_REFERENCES + JSX_REFERENCES,
+  },
+  javascript: {
+    wasmModule: 'tree-sitter-javascript/tree-sitter-javascript.wasm',
+    querySource: JAVASCRIPT_QUERY,
+    referenceQuerySource: JS_COMMON_REFERENCES + JSX_REFERENCES,
+  },
+  python: {
+    wasmModule: 'tree-sitter-python/tree-sitter-python.wasm',
+    querySource: PYTHON_QUERY,
+    referenceQuerySource: PYTHON_REFERENCES,
+  },
 };
 
 export const EXTENSIONS_TO_GRAMMAR: Record<string, GrammarId> = {
-    ".ts": "typescript",
-    ".tsx": "tsx",
-    ".js": "javascript",
-    ".jsx": "javascript",
-    ".py": "python"
+  '.ts': 'typescript',
+  '.tsx': 'tsx',
+  '.js': 'javascript',
+  '.jsx': 'javascript',
+  '.py': 'python',
 };
-
 
 let initPromise: Promise<void> | null = null;
 
@@ -131,48 +130,55 @@ export function initTreeSitter(): Promise<void> {
   if (!initPromise) {
     initPromise = Parser.init().catch((error: unknown) => {
       initPromise = null; // allow a retry on a later call
-      throw error;        // still report the failure to this caller
+      throw error; // still report the failure to this caller
     });
   }
   return initPromise;
 }
 
-const grammarCache: Map<GrammarId, Promise<LoadedGrammar>> = new Map<GrammarId, Promise<LoadedGrammar>>();
+const grammarCache: Map<GrammarId, Promise<LoadedGrammar>> = new Map<
+  GrammarId,
+  Promise<LoadedGrammar>
+>();
 
 async function createGrammar(grammarId: GrammarId): Promise<LoadedGrammar> {
-    await initTreeSitter();
+  await initTreeSitter();
 
-    const grammarConfig = grammars[grammarId];
-    const wasmPath = require.resolve(grammarConfig.wasmModule);
-    const language = await Language.load(wasmPath);
-    const query = new Query(language, grammarConfig.querySource);
-    const referenceQuery = new Query(language, grammarConfig.referenceQuerySource);
+  const grammarConfig = grammars[grammarId];
+  const wasmPath = require.resolve(grammarConfig.wasmModule);
+  const language = await Language.load(wasmPath);
+  const query = new Query(language, grammarConfig.querySource);
+  const referenceQuery = new Query(
+    language,
+    grammarConfig.referenceQuerySource,
+  );
 
-    return { id: grammarId, language, query, referenceQuery };
+  return { id: grammarId, language, query, referenceQuery };
 }
 
 export function loadGrammar(grammarId: GrammarId): Promise<LoadedGrammar> {
-    if (!grammarCache.has(grammarId)) {
-        const grammarPromise = createGrammar(grammarId);
-        grammarCache.set(grammarId, grammarPromise);
-        grammarPromise.catch(() => {
-            grammarCache.delete(grammarId); 
-        })}
-    
-    return grammarCache.get(grammarId)!;
-}
+  if (!grammarCache.has(grammarId)) {
+    const grammarPromise = createGrammar(grammarId);
+    grammarCache.set(grammarId, grammarPromise);
+    grammarPromise.catch(() => {
+      grammarCache.delete(grammarId);
+    });
+  }
 
+  return grammarCache.get(grammarId)!;
+}
 
 export function getGrammarId(filePath: string): GrammarId | undefined {
-    const ext = path.extname(filePath).toLowerCase();
-    return EXTENSIONS_TO_GRAMMAR[ext];
+  const ext = path.extname(filePath).toLowerCase();
+  return EXTENSIONS_TO_GRAMMAR[ext];
 }
-    
 
-export async function loadGrammarForFile(filePath: string): Promise<LoadedGrammar | null> {
-    const grammarId = getGrammarId(filePath);
-    if (!grammarId) {
-        return null;
-    }
-    return loadGrammar(grammarId);
-}   
+export async function loadGrammarForFile(
+  filePath: string,
+): Promise<LoadedGrammar | null> {
+  const grammarId = getGrammarId(filePath);
+  if (!grammarId) {
+    return null;
+  }
+  return loadGrammar(grammarId);
+}

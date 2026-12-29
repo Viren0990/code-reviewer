@@ -18,4 +18,7 @@ export interface ReceivedWebhook {
   rawBody: Buffer | undefined;
 }
 
-export type ReceiveResult = { status: 'queued' | 'duplicate'; deliveryId: string };
+export type ReceiveResult = {
+  status: 'queued' | 'duplicate';
+  deliveryId: string;
+};

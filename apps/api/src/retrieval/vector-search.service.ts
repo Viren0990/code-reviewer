@@ -49,7 +49,12 @@ export class VectorSearch {
    * match to itself) while keeping the rest of a changed file: the other methods of the
    * class being edited are often the most useful neighbours.
    */
-  async similarChunks(repoId: string, embedding: readonly number[], k: number, exclude: readonly ExcludedRange[] = []): Promise<SimilarChunk[]> {
+  async similarChunks(
+    repoId: string,
+    embedding: readonly number[],
+    k: number,
+    exclude: readonly ExcludedRange[] = [],
+  ): Promise<SimilarChunk[]> {
     const vector = toPgVector(embedding);
     const [, , rows] = await this.prisma.$transaction([
       this.prisma.$executeRawUnsafe(SCAN_SETTINGS[0]),
@@ -73,6 +78,10 @@ export class VectorSearch {
         )
         SELECT * FROM nearest ORDER BY distance`,
     ]);
-    return rows.map((row) => ({ ...row, distance: Number(row.distance), source: 'index' as const }));
+    return rows.map((row) => ({
+      ...row,
+      distance: Number(row.distance),
+      source: 'index' as const,
+    }));
   }
 }

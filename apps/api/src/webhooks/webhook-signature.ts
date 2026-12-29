@@ -8,7 +8,10 @@ const SIGNATURE_PREFIX = 'sha256=';
 
 /** What a correct header would be for this body: HMAC-SHA256 of the raw bytes, keyed by the shared secret. */
 export function signWebhookBody(secret: string, rawBody: Buffer): string {
-  return SIGNATURE_PREFIX + createHmac('sha256', secret).update(rawBody).digest('hex');
+  return (
+    SIGNATURE_PREFIX +
+    createHmac('sha256', secret).update(rawBody).digest('hex')
+  );
 }
 
 /**
