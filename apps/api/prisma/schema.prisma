@@ -1,0 +1,174 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector]
+}
+
+model Installation {
+  id                   String      @id @default(uuid(7)) @db.Uuid
+  githubInstallationId BigInt      @unique @map("github_installation_id")
+  accountLogin         String      @map("account_login")
+  accountType          AccountType @map("account_type")
+  suspendedAt          DateTime?   @map("suspended_at") @db.Timestamptz(3)
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repositories Repository[]
+
+  @@map("installations")
+}
+
+model Repository {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  githubRepoId      BigInt      @unique @map("github_repo_id")
+  installationId    String?     @map("installation_id") @db.Uuid
+  owner             String
+  name              String
+  fullName          String      @map("full_name")
+  defaultBranch     String      @map("default_branch")
+  isPrivate         Boolean     @map("is_private")
+  indexStatus       IndexStatus @default(QUEUED) @map("index_status")
+  indexedCommitSha  String?     @map("indexed_commit_sha")
+  lastIndexedAt     DateTime?   @map("last_indexed_at") @db.Timestamptz(3)
+  indexError        String?     @map("index_error")
+  /// The indexing run that holds this repo (Day 11): at most one runs at a time.
+  indexRunId        String?     @map("index_run_id")
+  indexRunStartedAt DateTime?   @map("index_run_started_at") @db.Timestamptz(3)
+  /// Set when a run was asked for while another held the repo: it reruns once that ends.
+  reindexRequested  Boolean     @default(false) @map("reindex_requested")
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  installation Installation?       @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  reviews      PullRequestReview[]
+  files        SourceFile[]
+  chunks       CodeChunk[]
+
+  @@index([installationId])
+  @@map("repositories")
+}
+
+model SourceFile {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  repoId      String   @map("repo_id") @db.Uuid
+  filePath    String   @map("file_path")
+  extension   String
+  language    String?
+  rawContent  String   @map("raw_content")
+  contentHash String   @map("content_hash")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repository Repository  @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  chunks     CodeChunk[]
+
+  @@unique([repoId, filePath])
+  @@unique([id, repoId])
+  @@map("source_files")
+}
+
+model CodeChunk {
+  id                String                      @id @default(uuid(7)) @db.Uuid
+  repoId            String                      @map("repo_id") @db.Uuid
+  fileId            String                      @map("file_id") @db.Uuid
+  symbolName        String?                     @map("symbol_name")
+  content           String
+  kind              ChunkKind
+  language          String?
+  referencedSymbols String[]                    @default([]) @map("referenced_symbols")
+  startLine         Int                         @map("start_line")
+  endLine           Int                         @map("end_line")
+  contentHash       String                      @map("content_hash")
+  /// Has an HNSW index (migration 20261222090000_hnsw_index) that Prisma can't declare.
+  /// ⚠ `prisma migrate dev` will therefore generate `DROP INDEX "code_chunks_embedding_hnsw_idx"`:
+  /// create migrations with --create-only and delete that line (decision 013).
+  embedding         Unsupported("vector(384)")?
+
+  repository Repository @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  file       SourceFile @relation(fields: [fileId, repoId], references: [id, repoId], onDelete: Cascade)
+
+  @@index([fileId])
+  @@index([repoId, symbolName])
+  // "Which chunks use symbol X?": WHERE referenced_symbols @> ARRAY['X'] (Day 4).
+  @@index([referencedSymbols], type: Gin)
+  @@map("code_chunks")
+}
+
+model PullRequestReview {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  repoId            String       @map("repo_id") @db.Uuid
+  prNumber          Int          @map("pr_number")
+  headSha           String       @map("head_sha")
+  status            ReviewStatus @default(QUEUED)
+  commentsPosted    Int          @default(0) @map("comments_posted")
+  githubReviewId    BigInt?      @map("github_review_id")
+  error             String?
+  /// Why a review was SKIPPED (draft, closed, too large, …) (Day 12).
+  skipReason        String?      @map("skip_reason")
+  /// The model's comments before validation and posting: [{ path, line, severity, body, batch }] (Day 16).
+  generatedComments Json?        @map("generated_comments")
+  /// Per model call: tokens (ours vs Groq's), reasoning tokens, time, finish reason (Day 16).
+  llmUsage          Json?        @map("llm_usage")
+  /// The comments that passed validation, ready to post: [{ path, line, severity, body, batch, movedFrom?, alsoAt }] (Day 17).
+  reviewComments    Json?        @map("review_comments")
+  /// What validation dropped and why: [{ comment, rule, reason }] (Day 17).
+  rejectedComments  Json?        @map("rejected_comments")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repository Repository @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, prNumber, headSha])
+  @@map("pull_request_reviews")
+}
+
+model WebhookDelivery {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  deliveryId String   @unique @map("delivery_id")
+  event      String
+  action     String?
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  @@index([receivedAt])
+  @@map("webhook_deliveries")
+}
+
+enum ReviewStatus {
+  QUEUED
+  IN_PROGRESS
+  POSTED
+  SKIPPED
+  SUPERSEDED
+  FAILED
+
+  @@map("review_status")
+}
+
+enum ChunkKind {
+  FUNCTION
+  CLASS
+  METHOD
+  TYPE
+  WINDOW
+
+  @@map("chunk_kind")
+}
+
+enum IndexStatus {
+  QUEUED
+  INDEXING
+  COMPLETED
+  FAILED
+
+  @@map("index_status")
+}
+
+enum AccountType {
+  USER
+  ORGANIZATION
+
+  @@map("account_type")
+}

@@ -1,0 +1,21 @@
+node_modules
+.env
+dist
+build
+.next
+.turbo
+
+# GitHub App private keys
+*.pem
+
+# Any env file except the template
+.env.*
+!.env.example
+
+# OS and editor files
+.DS_Store
+*.log
+coverage
+
+# Personal files that aren't part of the project
+WhatsApp Image *.jpeg

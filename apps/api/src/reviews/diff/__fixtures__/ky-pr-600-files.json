@@ -1,0 +1,42 @@
+[
+  {
+    "filename": "package.json",
+    "status": "modified",
+    "additions": 1,
+    "deletions": 1,
+    "changes": 2,
+    "patch": "@@ -22,7 +22,7 @@\n \t\t\"node\": \">=18\"\n \t},\n \t\"scripts\": {\n-\t\t\"test\": \"xo && npm run build && ava --timeout=10m --serial\",\n+\t\t\"test\": \"xo && npm run build && ava\",\n \t\t\"debug\": \"PWDEBUG=1 ava --timeout=2m\",\n \t\t\"release\": \"np\",\n \t\t\"build\": \"del-cli distribution && tsc --project tsconfig.dist.json\","
+  },
+  {
+    "filename": "source/core/Ky.ts",
+    "status": "modified",
+    "additions": 5,
+    "deletions": 6,
+    "changes": 11,
+    "patch": "@@ -179,6 +179,11 @@ export class Ky {\n \t\t\tthis._options.duplex = 'half';\n \t\t}\n \n+\t\tif (this._options.json !== undefined) {\n+\t\t\tthis._options.body = this._options.stringifyJson?.(this._options.json) ?? JSON.stringify(this._options.json);\n+\t\t\tthis._options.headers.set('content-type', this._options.headers.get('content-type') ?? 'application/json');\n+\t\t}\n+\n \t\tthis.request = new globalThis.Request(this._input, this._options);\n \n \t\tif (this._options.searchParams) {\n@@ -201,12 +206,6 @@ export class Ky {\n \t\t\t// The spread of `this.request` is required as otherwise it misses the `duplex` option for some reason and throws.\n \t\t\tthis.request = new globalThis.Request(new globalThis.Request(url, {...this.request}), this._options as RequestInit);\n \t\t}\n-\n-\t\tif (this._options.json !== undefined) {\n-\t\t\tthis._options.body = this._options.stringifyJson?.(this._options.json) ?? JSON.stringify(this._options.json);\n-\t\t\tthis.request.headers.set('content-type', this._options.headers.get('content-type') ?? 'application/json');\n-\t\t\tthis.request = new globalThis.Request(this.request, {body: this._options.body});\n-\t\t}\n \t}\n \n \tprotected _calculateRetryDelay(error: unknown) {"
+  },
+  {
+    "filename": "test/helpers/with-performance-observer.ts",
+    "status": "removed",
+    "additions": 0,
+    "deletions": 42,
+    "changes": 42,
+    "patch": "@@ -1,42 +0,0 @@\n-import {performance, PerformanceObserver} from 'node:perf_hooks';\n-import process from 'node:process';\n-import type {ExecutionContext} from 'ava';\n-\n-type Argument = {\n-\tname: string;\n-\texpectedDuration: number;\n-\tt: ExecutionContext;\n-\ttest: () => Promise<void>;\n-};\n-\n-// We allow the tests to take more time on CI than locally, to reduce flakiness\n-const allowedOffset = process.env.CI ? 1000 : 300;\n-\n-export async function withPerformanceObserver({\n-\tname,\n-\texpectedDuration,\n-\tt,\n-\ttest,\n-}: Argument) {\n-\t// Register observer that asserts on duration when a measurement is performed\n-\tconst obs = new PerformanceObserver(items => {\n-\t\tconst measurements = items.getEntries();\n-\n-\t\tconst duration = measurements[0].duration ?? Number.NaN;\n-\n-\t\tt.true(\n-\t\t\tMath.abs(duration - expectedDuration) < allowedOffset,\n-\t\t\t`Duration of ${duration}ms is not close to expected duration ${expectedDuration}ms`,\n-\t\t);\n-\n-\t\tobs.disconnect();\n-\t});\n-\tobs.observe({entryTypes: ['measure']});\n-\n-\t// Start measuring\n-\tperformance.mark(`start-${name}`);\n-\tawait test();\n-\tperformance.mark(`end-${name}`);\n-\n-\tperformance.measure(name, `start-${name}`, `end-${name}`);\n-}"
+  },
+  {
+    "filename": "test/helpers/with-performance.ts",
+    "status": "added",
+    "additions": 28,
+    "deletions": 0,
+    "changes": 28,
+    "patch": "@@ -0,0 +1,28 @@\n+import {performance} from 'node:perf_hooks';\n+import process from 'node:process';\n+import type {ExecutionContext} from 'ava';\n+\n+type Argument = {\n+\texpectedDuration: number;\n+\tt: ExecutionContext;\n+\ttest: () => Promise<void>;\n+};\n+\n+// We allow the tests to take more time on CI than locally, to reduce flakiness\n+const allowedOffset = process.env.CI ? 300 : 200;\n+\n+export async function withPerformance({\n+\texpectedDuration,\n+\tt,\n+\ttest,\n+}: Argument) {\n+\tconst startTime = performance.now();\n+\tawait test();\n+\tconst endTime = performance.now();\n+\n+\tconst duration = endTime - startTime;\n+\tt.true(\n+\t\tMath.abs(duration - expectedDuration) < allowedOffset,\n+\t\t`Duration of ${duration}ms is not close to expected duration ${expectedDuration}ms`,\n+\t);\n+}"
+  },
+  {
+    "filename": "test/retry.ts",
+    "status": "modified",
+    "additions": 6,
+    "deletions": 8,
+    "changes": 14,
+    "patch": "@@ -1,7 +1,7 @@\n import test from 'ava';\n import ky from '../source/index.js';\n import {createHttpTestServer} from './helpers/create-http-test-server.js';\n-import {withPerformanceObserver} from './helpers/with-performance-observer.js';\n+import {withPerformance} from './helpers/with-performance.js';\n \n const fixture = 'fixture';\n const defaultRetryCount = 2;\n@@ -442,7 +442,7 @@ test('throws when retry.statusCodes is not an array', async t => {\n \tawait server.close();\n });\n \n-test('respect maximum backoff', async t => {\n+test('respect maximum backoffLimit', async t => {\n \tconst retryCount = 4;\n \tlet requestCount = 0;\n \n@@ -457,9 +457,8 @@ test('respect maximum backoff', async t => {\n \t\t}\n \t});\n \n-\tawait withPerformanceObserver({\n+\tawait withPerformance({\n \t\tt,\n-\t\tname: 'default',\n \t\texpectedDuration: 300 + 600 + 1200 + 2400,\n \t\tasync test() {\n \t\t\tt.is(await ky(server.url, {\n@@ -469,9 +468,9 @@ test('respect maximum backoff', async t => {\n \t});\n \n \trequestCount = 0;\n-\tawait withPerformanceObserver({\n+\n+\tawait withPerformance({\n \t\tt,\n-\t\tname: 'custom',\n \t\texpectedDuration: 300 + 600 + 1000 + 1000,\n \t\tasync test() {\n \t\t\tt.is(await ky(server.url, {\n@@ -501,9 +500,8 @@ test('respect custom retry.delay', async t => {\n \t\t}\n \t});\n \n-\tawait withPerformanceObserver({\n+\tawait withPerformance({\n \t\tt,\n-\t\tname: 'linear',\n \t\texpectedDuration: 200 + 300 + 400 + 500,\n \t\tasync test() {\n \t\t\tt.is(await ky(server.url, {"
+  }
+]
