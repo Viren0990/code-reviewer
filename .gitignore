@@ -23,3 +23,10 @@ WhatsApp Image *.jpeg
 # Evaluation runs (the committed baselines are the exception)
 apps/api/eval-results/*
 !apps/api/eval-results/baseline-*.json
+
+# AI-assistant and editor settings (kept locally, not part of the project)
+.claude/
+.agents/
+skills-lock.json
+CLAUDE.md
+AGENTS.md
