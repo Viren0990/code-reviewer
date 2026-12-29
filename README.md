@@ -1,5 +1,7 @@
 # AI PR Reviewer
 
+[![CI](https://github.com/Viren0990/code-reviewer/actions/workflows/ci.yml/badge.svg)](https://github.com/Viren0990/code-reviewer/actions/workflows/ci.yml)
+
 A GitHub App that reviews pull requests the way a careful colleague would. When someone opens a pull request (or pushes to one), it reads the change together with the code around it, asks an LLM to look for real problems (bugs, breaking changes, security issues), checks every comment the model writes, and posts a review on the pull request with comments on the exact lines.
 
 ```
@@ -133,6 +135,7 @@ All slow work runs in background workers. The API answers GitHub's webhook in mi
 | **ESLint + Prettier** | Linting and formatting |
 | **class-validator** | Request bodies (DTOs) and environment variables checked at the edge |
 | **Docker Compose** | Postgres (with pgvector) and Redis for development |
+| **GitHub Actions (CI)** | On every push and pull request: type check, lint, the 269 tests and the build, for the API and the web app ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) |
 
 ## 4. Detailed workflow: what happens, and when
 
@@ -267,6 +270,7 @@ Everything else is decided by the worker from GitHub's current state, because ev
 | `init.sql` | Enables the `vector` extension when the database is first created |
 | `docs/` | Roadmap, study guide, decision records, learning log (see [Further reading](#7-further-reading)) |
 | `apps/web/` | Next.js 16 app: the default starter, not used yet |
+| `.github/workflows/ci.yml` | CI: checks every push and pull request (see [Tech stack](#3-tech-stack)) |
 | `apps/api/` | The service: everything below |
 
 ### `apps/api`: configuration and entry
