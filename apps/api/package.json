@@ -30,7 +30,8 @@
     "webhooks:relay": "ts-node scripts/webhook-relay.ts",
     "review:context": "ts-node scripts/review-context.ts",
     "vector:bench": "ts-node scripts/vector-bench.ts",
-    "review:seeded": "ts-node scripts/review-seeded.ts"
+    "review:seeded": "ts-node scripts/review-seeded.ts",
+    "eval": "ts-node scripts/eval/run-eval.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

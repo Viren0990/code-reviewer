@@ -576,3 +576,21 @@ A "✅ No issues found" review on every push of every clean PR is noise, and peo
 ## Day 18: Why does a 403 fail the job at once, while a 502 retries?
 
 A 403 ("Resource not accessible by integration") means the App lacks a permission. Sending the same request again in 5 seconds will be refused the same way, and burning the retries only delays the error message someone needs to see. So it becomes an `UnrecoverableError` and the review is FAILED with GitHub's reason. A 502 is GitHub having a bad moment, which often passes, so the job retries. And because the review might have been created anyway before the 502, the marker check on the retry prevents a duplicate. Same lesson as Day 9's 403 and Day 16's 400: classify failures by cause before deciding whether to retry.
+
+# Day 20: Evaluation (written by Claude)
+
+## Day 20 (evaluation): Why score with rules instead of asking another LLM whether the comment is right?
+
+A model judge would bring its own errors, cost tokens and give different answers on different runs. The whole point of an evaluation set is that the ruler doesn't move, so changes in the score come from changes in the reviewer. A rule ("a posted comment within 2 lines of the change that mentions 429 or Retry-After") is crude, but it is free, repeatable and you can read exactly why a case passed. The price is writing a good `mustMention` per case, and accepting that a right comment worded oddly can be scored `wrong-reason`. That's why `wrong-reason` is its own verdict, so it can be checked by hand.
+
+## Day 20 (evaluation): Diff-only caught more bugs. Why keep retrieval?
+
+Because the difference in recall is 3 catches out of 66, while the difference in false positives is 0 vs 3 out of 24, and those 3 were the same clean change flagged every time. A wrong "critical" comment on correct code costs more trust than a missed bug, since it teaches people to ignore the bot. Retrieval earned its tokens by stopping that comment: the change was only safe because of a line outside the diff. The recall gap is a lead to investigate (one case looked distracted by the test files in context), not a reason to remove context.
+
+## Day 20 (evaluation): Why run each case three times?
+
+The model isn't repeatable, so a single run mixes the reviewer's quality with luck. With 22 bugs, one case is 4.5 points of recall: a "better prompt" that wins by one case may be nothing. Three runs show which cases flip (here 1 of 30 with context, `got-retry-limit-off-by-one`) and which differences hold every time. Report the stable differences; treat the flippers as noise until more runs say otherwise.
+
+## Day 20 (evaluation): Why is there a case that can never be caught?
+
+`got-strip-auth-password-kept` only deletes a line, and validation only allows comments on added lines, so no comment can land on it. Leaving it out would make the score look better than the product is. Keeping it puts a known gap in the numbers, with a name, until a feature (comments on the line after a deletion, or in the summary) closes it.

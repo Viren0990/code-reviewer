@@ -19,3 +19,7 @@ coverage
 
 # Personal files that aren't part of the project
 WhatsApp Image *.jpeg
+
+# Evaluation runs (the committed baselines are the exception)
+apps/api/eval-results/*
+!apps/api/eval-results/baseline-*.json

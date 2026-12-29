@@ -1,4 +1,4 @@
-# Study Guide: AI PR Reviewer (Days 0–18)
+# Study Guide: AI PR Reviewer (Days 0–18, and Day 20’s evaluation)
 
 A complete explanation of everything built so far: what each part does, why it was built that way, and the concepts behind it. It's written to be read from top to bottom the first time, then used as a reference.
 
@@ -30,13 +30,14 @@ A complete explanation of everything built so far: what each part does, why it w
 19. [Day 16: The LLM review](#19-day-16-the-llm-review)
 20. [Day 17: Validating the model's output](#20-day-17-validating-the-models-output)
 21. [Day 18: Posting the review to GitHub](#21-day-18-posting-the-review-to-github)
-22. [How a request flows through the system today](#22-how-a-request-flows-through-the-system-today)
-23. [Bugs we found and what each one teaches](#23-bugs-we-found-and-what-each-one-teaches)
-24. [Engineering principles used throughout](#24-engineering-principles-used-throughout)
-25. [Command cheat sheet](#25-command-cheat-sheet)
-26. [Glossary](#26-glossary)
-27. [Interview questions you can now answer](#27-interview-questions-you-can-now-answer)
-28. [What's next](#28-whats-next)
+22. [Day 20 (part 1): Measuring the reviewer](#22-day-20-part-1-measuring-the-reviewer)
+23. [How a request flows through the system today](#23-how-a-request-flows-through-the-system-today)
+24. [Bugs we found and what each one teaches](#24-bugs-we-found-and-what-each-one-teaches)
+25. [Engineering principles used throughout](#25-engineering-principles-used-throughout)
+26. [Command cheat sheet](#26-command-cheat-sheet)
+27. [Glossary](#27-glossary)
+28. [Interview questions you can now answer](#28-interview-questions-you-can-now-answer)
+29. [What's next](#29-whats-next)
 
 ---
 
@@ -851,7 +852,7 @@ We sign it with `crypto.sign` from `node:crypto`, about 20 lines and no library,
 - `npm run github:whoami` prints the measured skew against GitHub's `Date` header.
 
 ### 10.6 Storing the key: .env, line breaks and fail fast
-A PEM key spans many lines, and a `.env` value is one line, so it's written with `\n` escapes. **Our own key failed here:** the line breaks were typed as `/n`. Since `/` and `n` are valid base64 characters, the key still *looked* like a key, but decoded to garbage (bug 23.12).
+A PEM key spans many lines, and a `.env` value is one line, so it's written with `\n` escapes. **Our own key failed here:** the line breaks were typed as `/n`. Since `/` and `n` are valid base64 characters, the key still *looked* like a key, but decoded to garbage (bug 24.12).
 
 Defences, all at startup (Day 1's fail-fast principle):
 - the three `GITHUB_*` variables are now **required** (they were optional)
@@ -1270,7 +1271,7 @@ Names are cheap and work for every language, but they're fuzzy: `create` also ma
 - **A deletion.** Delete `mergeHooks` → its 2 callers, one of them `deepMergeInternal` *in the PR's own head code*. The PR forgot to remove a call to a function it deleted: exactly what a reviewer must flag.
 - **A real PR.** On ky #849 (changes a private method's signature): the changed methods by name, their callers, and definitions of what they use (from the PR's head first).
 
-Testing on real code found three bugs in earlier days (§23, bugs 23.21–23.23).
+Testing on real code found three bugs in earlier days (§24, bugs 24.21–24.23).
 
 ### Check yourself
 1. The PR adds a brand-new function. How do you still find what it calls?
@@ -1420,7 +1421,7 @@ Every batch records what's in (section, score, tokens, reasons) and what was lef
 - 0.0081  228t  source/utils/merge.ts:142-167  (needs 228 tokens, 47 left)
 - changed  …    source/core/Ky.ts:492-498  (the diff already shows 86% of it)
 ```
-Explainability caught two of this day's bugs (23.27, 23.28) on the first real run.
+Explainability caught two of this day's bugs (24.27, 24.28) on the first real run.
 
 ### Check yourself
 1. Why count with the target model's tokenizer instead of characters ÷ 4, when ÷ 4 is right on average?
@@ -1482,7 +1483,7 @@ Measured: a seeded PR hid a ×1000 delay bug behind exactly that "stay quiet" co
 | 400 `json_validate_failed` | the *reply* broke the schema | one more try; then record the batch's problem and keep the other batches |
 | other 4xx (401, 413) | the *request* is wrong | `UnrecoverableError`: fail now, the next attempt would fail the same way |
 
-The first version treated every 400 as permanent. One malformed reply on #848 would have failed the whole review. Same lesson as Day 9 (bug 23.16): one status code can mean a permanent and a temporary failure.
+The first version treated every 400 as permanent. One malformed reply on #848 would have failed the whole review. Same lesson as Day 9 (bug 24.16): one status code can mean a permanent and a temporary failure.
 
 ### 19.6 Seeing only part of a PR
 On #848 (five prompts on Groq's budget), batch 1 reported three **critical** bugs: "`#getRemainingTotalTimeout()` is not defined, runtime TypeError". The PR defines it, in batch 2's file. The index's copy had been retrieved but dropped for lack of room. The model couldn't see the method and inferred a bug, confidently.
@@ -1665,7 +1666,69 @@ Each line comment starts with its severity (🔴 Critical, 🟠 Warning, 🔵 Su
 
 ---
 
-## 22. How a request flows through the system today
+## 22. Day 20 (part 1): Measuring the reviewer
+
+> Code: [`scripts/eval/`](../apps/api/scripts/eval/): [`cases.ts`](../apps/api/scripts/eval/cases.ts) (the 30 cases), [`score.ts`](../apps/api/scripts/eval/score.ts) (verdicts and metrics), [`run-eval.ts`](../apps/api/scripts/eval/run-eval.ts) (runs each case through the real pipeline). Results: [`eval-results/`](../apps/api/eval-results/). Decision: [019](decisions/019-evaluation.md).
+
+Until now, "it works" meant five seeded bugs and a few real PRs read by hand. That's an anecdote, not a measurement. Before changing a prompt, a weight or a model, you need a number that the change can move, and that number has to come from the same cases every time.
+
+### 22.1 What an evaluation set is
+A fixed list of inputs where you already know the right answer. Ours has **30 cases** in ky and got, the two repos already indexed:
+- **22 planted bugs.** Each is a small `find → replace` on a real file: `>=` becomes `>`, an `await` disappears, `destroy(error)` loses its argument, a `Math.min` cap is removed. Each has a category (logic, async, resource, security…) and a `mustMention` pattern: the words a comment must contain to be "about" this bug.
+- **8 harmless changes.** Refactors that keep behaviour: a loop becomes a pipeline, a ternary becomes an `if`, a doc comment is added. A good reviewer stays quiet on these.
+
+The bugs live in code we index, so retrieval works on them exactly as on a real PR. `npm run eval -- --check` confirms each `find` still matches exactly once (if ky is re-indexed and the line changed, the case says so instead of silently testing nothing).
+
+### 22.2 Running the real pipeline
+For each case the runner takes the file from the index (the "base"), applies the replacement (the "head"), makes a real unified diff with `git diff --no-index`, and then calls the **same functions the worker calls**: retrieval → `buildReviewContext` → `generateReview` → `validateComments`. Only GitHub is faked (a small class that serves the head version). What gets scored is what would be **posted**, after validation. Scoring the model's raw output would measure something users never see.
+
+### 22.3 Scoring by rules
+| Verdict | Meaning |
+|---|---|
+| caught | a posted comment within 2 lines of the change, **and** it matches `mustMention` |
+| wrong-reason | a comment on the right line, about something else |
+| suggestion | the model noticed, but only as a suggestion, which isn't posted |
+| missed | nothing posted near the change |
+| quiet / false-positive | for clean cases: nothing posted / something posted |
+
+From those: **recall** = caught ÷ bugs (how many bugs we find), **false-positive rate** = flagged clean cases ÷ clean cases (how often we cry wolf), **precision** = posted comments that describe the planted bug ÷ all comments posted on bug cases (how much of what we say is on target). The rules are deliberately dumb. A model judging another model's comments would add its own mistakes, cost money and change between runs.
+
+### 22.4 Two habits that make the numbers trustworthy
+- **Repeat.** A model isn't repeatable, so `--runs 3` runs every case three times and lists the cases whose verdict changed. 29 of 30 were stable; `got-retry-limit-off-by-one` went caught / missed / caught. A difference of one case (4.5 points of recall) is noise; a difference that holds across all runs isn't.
+- **Ablate.** An ablation removes one part to see what it was doing. `--no-context` gives the model only the diff, with no callers, definitions or similar code, so the difference *is* what Days 13–15 add.
+
+### 22.5 Results (DeepSeek Flash, 3 runs each)
+| | With retrieval | Diff only |
+|---|---|---|
+| Recall | **67%** (44/66) | 71% (47/66) |
+| False positives (clean) | **0%** (0/24) | 13% (3/24) |
+| Precision | 94% | 94% |
+| Needs-context bugs | 0/6 | 0/6 |
+| Input tokens per case | ~3,000 | ~770 |
+
+What we learned:
+1. **Retrieval buys precision, not recall.** The clean case that swaps `Object.hasOwn` for `in` is only safe because `parameters` is made with `Object.create(null)`, a line outside the diff. Diff only: flagged 3/3. With context: quiet 3/3. That's the job context does best: stopping confident wrong comments.
+2. **Look before you blame.** Both modes missed `ky-delay-signature` (the options object becomes a positional argument). It looked like a retrieval miss. Recording what each prompt contained showed the only real caller, `await delay(remainingTimeout, delayOptions)`, *was* in the prompt. The model just didn't connect the two. That's a prompt or model problem, not a retrieval one (bug 24.44).
+3. **Context can distract.** `destroy(error)` → `destroy()` was caught 3/3 diff-only and 0/3 with context, which included the decompression-error tests. A plausible reading: "this is tested, so it's fine." One case, so it's a lead, not a conclusion.
+4. **Where it's weak:** breaking changes (0/6) and async (0/3 with context). **Where it's strong:** inverted conditions, missing caps, leaks, prototype pollution and the prompt injection, caught every time.
+5. **A known gap, measured on purpose.** One case only *deletes* a line. Validation only allows comments on added lines, so it can never be caught. It stays in the set so the number is honest.
+
+### 22.6 What the numbers don't say
+- 30 cases written by us reflect bugs we thought of. Real PRs with known outcomes, and 👍/👎 on posted comments, are better sources.
+- ky and got are popular open source, so the model may have seen them in training. Expect lower recall on unfamiliar code.
+- The point isn't 67%. It's that the next change to the prompt or the weights can be judged by rerunning `npm run eval` and comparing with the baselines.
+
+### Check yourself
+1. What's the difference between recall and precision here, and which one does a user of a PR bot notice first?
+2. Why does a bug only count as caught if the comment matches `mustMention`, not just the line?
+3. Why score what would be posted, not what the model said?
+4. Diff-only recall was higher. Why is "with retrieval" still the better default?
+5. Why run every case three times, and what does a case that flips between runs tell you?
+6. Why keep a case that can never be caught?
+
+---
+
+## 23. How a request flows through the system today
 
 ```
 1. POST /ingestion { "url": "https://github.com/octocat/Hello-World" }
@@ -1760,57 +1823,58 @@ pull_request opened/synchronize/reopened/ready_for_review → ReviewsService
 
 ---
 
-## 23. Bugs we found and what each one teaches
+## 24. Bugs we found and what each one teaches
 
 | # | Bug | Lesson |
 |---|---|---|
-| 23.1 | `DATABASE_PRISMA_URL` typo crashed the app at startup | Fail-fast worked: a clear error naming the key and line. **Always start the app after a config change**, and use a typed `ConfigService` so typos fail to compile |
-| 23.2 | `REDIS_HOST = 'localhost'` default inside the validator | Moving a silent fallback into the validator doesn't remove it. **Connection settings get no defaults** |
-| 23.3 | Root `npm run db:push` ran **0 tasks with no error** | A command that silently does nothing is worse than one that fails. Keep scripts and `turbo.json` tasks in sync |
-| 23.4 | The client sent repo details; fake data and lost ID precision | The **trust boundary**: verify facts at the source. JSON numbers lose precision above 2^53 *during parsing* |
-| 23.5 | `create` instead of `upsert` → 500 on a second submission | Design endpoints to be **idempotent**, and turn database errors (P2002, P2003) into proper 4xx responses |
-| 23.6 | The JavaScript query `([(a) (b)] (child))` matched **nothing** | In tree-sitter, that syntax means "`a`/`b` followed by a *sibling*". Use `[(a (child)) (b (child))]`. **Queries fail silently, so test every grammar with fixtures** |
-| 23.7 | Several definitions on one line each claimed the whole line; minified files grew **65×** | Line-based ranges need an ownership rule (`claimLines`). And **defense in depth**: the crawler filters minified files, but the chunker must still be safe on its own, because it'll be reused on PR files |
-| 23.8 | The 1000-character budget assumed ~256 tokens; measured, 415 sample chunks were over MiniLM's 256-token window and would have been cut off | An estimate labeled as one is good; **measuring it before relying on it** is what caught this. It changed the model and the unit (Day 6) |
-| 23.9 | Jest fell back to windows for every file: web-tree-sitter loads its WASM with a dynamic `import()`, which Jest's VM refuses | A fallback can hide a broken environment. The warning in the log was the only clue. Fixed with `NODE_OPTIONS=--experimental-vm-modules` in `npm test` |
-| 23.10 | JSX components (`<Header />`) had no references | `<Foo />` stores the name in a `name` field, which the "skip declared names" filter treated as a declaration. **A test per grammar caught it**, as 19.6 predicted |
-| 23.11 | "Even" windows still left a small tail | The first version computed one target up front; each window overshoots by up to a line, and the error added up. **Recompute from what's left** before each window |
-| 23.12 | The GitHub private key in `.env` didn't parse: its line breaks were typed `/n` instead of `\n` | `/` and `n` are valid base64, so the key still *looked* right. **Validate by parsing, not by pattern:** `validate()` now parses the key at startup and says how to fix it |
-| 23.13 | A standalone test of `validate()` failed with `Reflect.getMetadata is not a function` | Nest imports `reflect-metadata` before anything runs; a test outside Nest must import it itself. Know what your framework does for you implicitly |
-| 23.14 | A test passed alone but failed after another: the "duplicate" error from one test leaked into the next | `jest.clearAllMocks()` clears call history but **keeps a mock's behaviour**; `resetAllMocks()` resets both. Shared mocks need a full reset between tests |
-| 23.15 | GitHub showed `200` for a delivery our API answered `202` | In development GitHub talks to **smee**, not to us. A relay changes what the sender sees; trust your own logs |
-| 23.16 | (Caught in design, Day 9.) Treating every 403 from the token endpoint as "suspended" would have permanently failed repos during a mere rate limit | One status code can mean a permanent and a temporary failure. **Classify errors by their cause, not their code**, before deciding not to retry |
-| 23.17 | (Caught in design, Day 9.) `isFinalAttempt` only counted attempts, so a job failed with `UnrecoverableError` on attempt 1 would have set the repo to `QUEUED`, waiting for a retry that never comes | When you add a new way for a job to end, check every place that reasons about how jobs end |
-| 23.18 | (Caught in design, Day 11.) A per-repo BullMQ job ID would have *dropped* a push that arrived while the repo was indexing, since BullMQ ignores an add whose ID is still active | "Deduplicate" and "defer" are different. A request you can't serve now must be **remembered** (the `reindex_requested` flag), not discarded |
-| 23.19 | (Caught in design, Day 11.) "Is it busy?" and "then flag a rerun" as two statements would lose a push if the holder released in between | Check-then-act across two statements is a race. Make it **one atomic statement** on the row |
-| 23.20 | (Caught in design, Day 12.) Re-queuing a skipped draft set it `QUEUED` before adding the job. If the add failed, the webhook's retry saw "already has a review" and the review was lost | Every two-step "record, then queue" needs an undo for the second step (the same compensating action as Day 8, §11.5) |
-| 23.21 | (Day 0, found Day 13.) The crawler's "minified" check dropped any file with a line over 1,000 characters, so ky's `HTTPError.ts` (a 1,200-character doc paragraph) was never indexed, though half the repo imports it | A heuristic needs a counter-example test. Long lines alone don't mean minified: minified code is also **dense** (0.9–5.2% whitespace measured, prose 14.7%) |
-| 23.22 | (Day 4, found Day 13.) Calls to private methods (`this.#parseJson()`) weren't references: tree-sitter names them `private_property_identifier`, and the query only matched `property_identifier` | Check a parser query against real code, not just the examples you wrote it for. Missing edges are silent |
-| 23.23 | (Day 13.) "Removed symbols" compared the head with the index, but the index was *ahead* of the PR's base: 33 of 33 were false | Know what your reference data really is. The index is "main now", not "the PR's base" |
-| 23.24 | (Day 13.) The PR's own callers were sorted, then concatenated before the index's, so test files took every slot | Rank once, over the combined list |
-| 23.25 | (Day 14.) Raising `ef_search` to 100 "for recall" made Postgres abandon the index for a sequential scan, with recall already at 1.000 | Measure before tuning. A knob can change the *plan*, not just the result |
-| 23.26 | (Day 14.) 4-line type aliases were the top "similar" match for every source hunk | Very short texts embed close to everything (hubness). Filter or down-rank them |
-| 23.27 | (Day 15.) The "trim to fit" step dropped context with `shift()` from a best-first list, so it removed the **best** chunk (score 0.0325) first | Say a list's order where it's declared, and test *which* item is removed, not just that the result fits. The printed explanation showed it at once |
-| 23.28 | (Day 15.) Plain RRF summed every list, so a 5-line chunk "similar" to 8 hunks ranked first on #849 | Summing rewards agreement *between* retrievers. Repeats *within* one retriever are often hubness, not relevance |
-| 23.29 | (Day 15.) On #848, changed functions alone took 5,318 tokens and left **0** for callers and definitions | Give each part of a budget a share, and let unused room flow to the others |
-| 23.30 | (Day 13, found Day 15.) `Object.create(null)` in merge.ts was a "caller" of the changed `Ky.create` | A name graph has collisions. When a caller never mentions the method's class, trust it less, and say so in its reason |
-| 23.31 | (Day 15, tooling.) Two scripted edits matched nothing after a formatter had re-wrapped the lines. One "fix" didn't apply (the type checker caught it); one measurement ran unchanged and printed the old numbers | An automated edit must **fail loudly when it doesn't match**. Identical before/after numbers are a sign the change never ran |
-| 23.32 | (Day 15, found Day 16.) The 12,000-token prompt couldn't be sent at all: Groq's free tier refuses any request over its 8,000 tokens per minute (413). And the Llama tokenizer Day 15 chose matched no model the key offered | Measure the provider's real limits and models **before** designing around them; keep them in one config at the edge |
-| 23.33 | (Day 16.) Each batch was reviewed as if it were the whole PR, so #848's batch 1 reported three *critical* "method is not defined" bugs; the PR defines it in batch 2 | A model fills gaps with confident guesses. Tell it what it can't see (the other files) and forbid conclusions from absence |
-| 23.34 | (Day 16, caught live.) Every 400 was treated as permanent, so one malformed reply (`json_validate_failed`) would have failed the whole review | Same as 23.16: classify by **cause** (the error code), not the status. A bad reply is retryable; a bad request is not |
-| 23.35 | (Day 16.) DeepSeek Flash with thinking returned nothing on full prompts: its reasoning grew to the output cap (4k, 8k, 16k tokens) every time | More reasoning isn't automatically better. Check `finish_reason`; `length` means the answer never came |
-| 23.36 | (Day 16, tooling.) Two comparison runs passed `"--effort off"` as one argument (zsh doesn't word-split `$var`), so both silently ran the defaults | Same as 23.31: identical numbers mean the change never ran. Print the effective settings with every run |
-| 23.37 | (Day 16, tests.) A fake `fetch` returned the same `Response` twice; a body can be read only once, so the second call "failed" | Test doubles must behave like the real thing, including one-shot streams |
-| 23.38 | (Day 16, setup.) Both API keys were first pasted into `.env.example`, the committed template | Secrets go in `.env` (git-ignored); the example file holds placeholders only. Check where a secret landed before using it |
-| 23.39 | (Day 17, tests.) Two tests failed because they reused one comment body on several lines, and the validator (correctly) merged them as "the same issue" | When a test fails, ask whether the code or the test is wrong. Test data should differ in exactly the property under test |
-| 23.40 | (Day 17, tooling.) `prisma migrate dev` applied the edited migration, then took the HNSW index for drift and waited for an interactive answer, hanging the command | `migrate dev` is interactive. To apply SQL you have already reviewed, use `migrate deploy` |
-| 23.41 | (Day 17.) A comment in an already-applied migration pointed at the wrong decision. Fixing it changed the file's checksum, which Prisma stores and compares | An applied migration is history, comments included. A fix means updating the stored checksum too (done) or leaving it and fixing the docs |
-| 23.42 | (Day 18, caught in design.) The worker's result would have carried GitHub's review id as a `BigInt`, which `JSON.stringify` can't serialize, and BullMQ stores job results as JSON | Same as 23.4: know which values cross a JSON boundary. The result carries the id as a string; the database keeps the `BigInt` |
-| 23.43 | (Day 18, tests.) The test fixture had no `reviewComments` field; `undefined !== null`, so the first-attempt test would have taken the "resume" path | Fixtures should look like what the real source returns: Prisma returns `null` for an empty column, never `undefined` |
+| 24.1 | `DATABASE_PRISMA_URL` typo crashed the app at startup | Fail-fast worked: a clear error naming the key and line. **Always start the app after a config change**, and use a typed `ConfigService` so typos fail to compile |
+| 24.2 | `REDIS_HOST = 'localhost'` default inside the validator | Moving a silent fallback into the validator doesn't remove it. **Connection settings get no defaults** |
+| 24.3 | Root `npm run db:push` ran **0 tasks with no error** | A command that silently does nothing is worse than one that fails. Keep scripts and `turbo.json` tasks in sync |
+| 24.4 | The client sent repo details; fake data and lost ID precision | The **trust boundary**: verify facts at the source. JSON numbers lose precision above 2^53 *during parsing* |
+| 24.5 | `create` instead of `upsert` → 500 on a second submission | Design endpoints to be **idempotent**, and turn database errors (P2002, P2003) into proper 4xx responses |
+| 24.6 | The JavaScript query `([(a) (b)] (child))` matched **nothing** | In tree-sitter, that syntax means "`a`/`b` followed by a *sibling*". Use `[(a (child)) (b (child))]`. **Queries fail silently, so test every grammar with fixtures** |
+| 24.7 | Several definitions on one line each claimed the whole line; minified files grew **65×** | Line-based ranges need an ownership rule (`claimLines`). And **defense in depth**: the crawler filters minified files, but the chunker must still be safe on its own, because it'll be reused on PR files |
+| 24.8 | The 1000-character budget assumed ~256 tokens; measured, 415 sample chunks were over MiniLM's 256-token window and would have been cut off | An estimate labeled as one is good; **measuring it before relying on it** is what caught this. It changed the model and the unit (Day 6) |
+| 24.9 | Jest fell back to windows for every file: web-tree-sitter loads its WASM with a dynamic `import()`, which Jest's VM refuses | A fallback can hide a broken environment. The warning in the log was the only clue. Fixed with `NODE_OPTIONS=--experimental-vm-modules` in `npm test` |
+| 24.10 | JSX components (`<Header />`) had no references | `<Foo />` stores the name in a `name` field, which the "skip declared names" filter treated as a declaration. **A test per grammar caught it**, as 19.6 predicted |
+| 24.11 | "Even" windows still left a small tail | The first version computed one target up front; each window overshoots by up to a line, and the error added up. **Recompute from what's left** before each window |
+| 24.12 | The GitHub private key in `.env` didn't parse: its line breaks were typed `/n` instead of `\n` | `/` and `n` are valid base64, so the key still *looked* right. **Validate by parsing, not by pattern:** `validate()` now parses the key at startup and says how to fix it |
+| 24.13 | A standalone test of `validate()` failed with `Reflect.getMetadata is not a function` | Nest imports `reflect-metadata` before anything runs; a test outside Nest must import it itself. Know what your framework does for you implicitly |
+| 24.14 | A test passed alone but failed after another: the "duplicate" error from one test leaked into the next | `jest.clearAllMocks()` clears call history but **keeps a mock's behaviour**; `resetAllMocks()` resets both. Shared mocks need a full reset between tests |
+| 24.15 | GitHub showed `200` for a delivery our API answered `202` | In development GitHub talks to **smee**, not to us. A relay changes what the sender sees; trust your own logs |
+| 24.16 | (Caught in design, Day 9.) Treating every 403 from the token endpoint as "suspended" would have permanently failed repos during a mere rate limit | One status code can mean a permanent and a temporary failure. **Classify errors by their cause, not their code**, before deciding not to retry |
+| 24.17 | (Caught in design, Day 9.) `isFinalAttempt` only counted attempts, so a job failed with `UnrecoverableError` on attempt 1 would have set the repo to `QUEUED`, waiting for a retry that never comes | When you add a new way for a job to end, check every place that reasons about how jobs end |
+| 24.18 | (Caught in design, Day 11.) A per-repo BullMQ job ID would have *dropped* a push that arrived while the repo was indexing, since BullMQ ignores an add whose ID is still active | "Deduplicate" and "defer" are different. A request you can't serve now must be **remembered** (the `reindex_requested` flag), not discarded |
+| 24.19 | (Caught in design, Day 11.) "Is it busy?" and "then flag a rerun" as two statements would lose a push if the holder released in between | Check-then-act across two statements is a race. Make it **one atomic statement** on the row |
+| 24.20 | (Caught in design, Day 12.) Re-queuing a skipped draft set it `QUEUED` before adding the job. If the add failed, the webhook's retry saw "already has a review" and the review was lost | Every two-step "record, then queue" needs an undo for the second step (the same compensating action as Day 8, §11.5) |
+| 24.21 | (Day 0, found Day 13.) The crawler's "minified" check dropped any file with a line over 1,000 characters, so ky's `HTTPError.ts` (a 1,200-character doc paragraph) was never indexed, though half the repo imports it | A heuristic needs a counter-example test. Long lines alone don't mean minified: minified code is also **dense** (0.9–5.2% whitespace measured, prose 14.7%) |
+| 24.22 | (Day 4, found Day 13.) Calls to private methods (`this.#parseJson()`) weren't references: tree-sitter names them `private_property_identifier`, and the query only matched `property_identifier` | Check a parser query against real code, not just the examples you wrote it for. Missing edges are silent |
+| 24.23 | (Day 13.) "Removed symbols" compared the head with the index, but the index was *ahead* of the PR's base: 33 of 33 were false | Know what your reference data really is. The index is "main now", not "the PR's base" |
+| 24.24 | (Day 13.) The PR's own callers were sorted, then concatenated before the index's, so test files took every slot | Rank once, over the combined list |
+| 24.25 | (Day 14.) Raising `ef_search` to 100 "for recall" made Postgres abandon the index for a sequential scan, with recall already at 1.000 | Measure before tuning. A knob can change the *plan*, not just the result |
+| 24.26 | (Day 14.) 4-line type aliases were the top "similar" match for every source hunk | Very short texts embed close to everything (hubness). Filter or down-rank them |
+| 24.27 | (Day 15.) The "trim to fit" step dropped context with `shift()` from a best-first list, so it removed the **best** chunk (score 0.0325) first | Say a list's order where it's declared, and test *which* item is removed, not just that the result fits. The printed explanation showed it at once |
+| 24.28 | (Day 15.) Plain RRF summed every list, so a 5-line chunk "similar" to 8 hunks ranked first on #849 | Summing rewards agreement *between* retrievers. Repeats *within* one retriever are often hubness, not relevance |
+| 24.29 | (Day 15.) On #848, changed functions alone took 5,318 tokens and left **0** for callers and definitions | Give each part of a budget a share, and let unused room flow to the others |
+| 24.30 | (Day 13, found Day 15.) `Object.create(null)` in merge.ts was a "caller" of the changed `Ky.create` | A name graph has collisions. When a caller never mentions the method's class, trust it less, and say so in its reason |
+| 24.31 | (Day 15, tooling.) Two scripted edits matched nothing after a formatter had re-wrapped the lines. One "fix" didn't apply (the type checker caught it); one measurement ran unchanged and printed the old numbers | An automated edit must **fail loudly when it doesn't match**. Identical before/after numbers are a sign the change never ran |
+| 24.32 | (Day 15, found Day 16.) The 12,000-token prompt couldn't be sent at all: Groq's free tier refuses any request over its 8,000 tokens per minute (413). And the Llama tokenizer Day 15 chose matched no model the key offered | Measure the provider's real limits and models **before** designing around them; keep them in one config at the edge |
+| 24.33 | (Day 16.) Each batch was reviewed as if it were the whole PR, so #848's batch 1 reported three *critical* "method is not defined" bugs; the PR defines it in batch 2 | A model fills gaps with confident guesses. Tell it what it can't see (the other files) and forbid conclusions from absence |
+| 24.34 | (Day 16, caught live.) Every 400 was treated as permanent, so one malformed reply (`json_validate_failed`) would have failed the whole review | Same as 24.16: classify by **cause** (the error code), not the status. A bad reply is retryable; a bad request is not |
+| 24.35 | (Day 16.) DeepSeek Flash with thinking returned nothing on full prompts: its reasoning grew to the output cap (4k, 8k, 16k tokens) every time | More reasoning isn't automatically better. Check `finish_reason`; `length` means the answer never came |
+| 24.36 | (Day 16, tooling.) Two comparison runs passed `"--effort off"` as one argument (zsh doesn't word-split `$var`), so both silently ran the defaults | Same as 24.31: identical numbers mean the change never ran. Print the effective settings with every run |
+| 24.37 | (Day 16, tests.) A fake `fetch` returned the same `Response` twice; a body can be read only once, so the second call "failed" | Test doubles must behave like the real thing, including one-shot streams |
+| 24.38 | (Day 16, setup.) Both API keys were first pasted into `.env.example`, the committed template | Secrets go in `.env` (git-ignored); the example file holds placeholders only. Check where a secret landed before using it |
+| 24.39 | (Day 17, tests.) Two tests failed because they reused one comment body on several lines, and the validator (correctly) merged them as "the same issue" | When a test fails, ask whether the code or the test is wrong. Test data should differ in exactly the property under test |
+| 24.40 | (Day 17, tooling.) `prisma migrate dev` applied the edited migration, then took the HNSW index for drift and waited for an interactive answer, hanging the command | `migrate dev` is interactive. To apply SQL you have already reviewed, use `migrate deploy` |
+| 24.41 | (Day 17.) A comment in an already-applied migration pointed at the wrong decision. Fixing it changed the file's checksum, which Prisma stores and compares | An applied migration is history, comments included. A fix means updating the stored checksum too (done) or leaving it and fixing the docs |
+| 24.42 | (Day 18, caught in design.) The worker's result would have carried GitHub's review id as a `BigInt`, which `JSON.stringify` can't serialize, and BullMQ stores job results as JSON | Same as 24.4: know which values cross a JSON boundary. The result carries the id as a string; the database keeps the `BigInt` |
+| 24.43 | (Day 18, tests.) The test fixture had no `reviewComments` field; `undefined !== null`, so the first-attempt test would have taken the "resume" path | Fixtures should look like what the real source returns: Prisma returns `null` for an empty column, never `undefined` |
+| 24.44 | (Day 20.) Both modes missed the signature-change case, which looked like retrieval failing to find the caller. Recording what each prompt contained showed the caller *was* there; the model didn’t use it | Instrument before you guess. Log what the system actually saw, so a miss can be traced to the stage that caused it |
 
 ---
 
-## 24. Engineering principles used throughout
+## 25. Engineering principles used throughout
 
 1. **Fail fast.** Check inputs at the edges (config at startup, DTOs at the API) and crash or reject early with clear messages.
 2. **Make the database enforce invariants.** Unique constraints, foreign keys and `NOT NULL` hold even when code has bugs or races.
@@ -1827,7 +1891,7 @@ pull_request opened/synchronize/reopened/ready_for_review → ReviewsService
 
 ---
 
-## 25. Command cheat sheet
+## 26. Command cheat sheet
 
 Run from the repo root unless it says `apps/api`.
 
@@ -1852,6 +1916,8 @@ Run from the repo root unless it says `apps/api`.
 | `cd apps/api && npm run review:context -- <owner/repo> <pr> --llm` | …and review it with the configured LLM: tokens (ours vs the provider's), time (Day 16), then TO POST and REJECTED with each rule and reason (Day 17) |
 | `cd apps/api && npm run review:context -- <owner/repo> <pr> --llm --provider groq --effort medium` | …with another provider or reasoning effort (`--model`, `--max-output` too) |
 | `cd apps/api && npm run review:seeded [-- <scenario>…] [--provider …]` | Review fake PRs with known bugs in real ky code; prints CAUGHT / MISSED / FALSE POSITIVE on the comments that would be posted (Days 16–17) |
+| `cd apps/api && npm run eval [-- <case ids or categories>…] [--runs N] [--no-context] [--quiet]` | Run the evaluation set (30 cases) through the real pipeline; prints recall, false positives, precision, by category, tokens, time and stability; saves JSON to `eval-results/` (Day 20) |
+| `cd apps/api && npm run eval -- --check` | Check that every case still applies to the indexed code, without calling the model |
 | `cd apps/api && npm run vector:bench -- <owner/repo> [<other repo>]` | HNSW plan, filtered-search shortfall and recall@10 vs exact search (Day 14) |
 | `cd apps/api && npm run webhooks:relay` | Forward the App's webhooks from smee.io to the local API (run the API too) |
 | `cd apps/api && npm run github:whoami` | Authenticate as the GitHub App; prints its permissions, events and the clock skew |
@@ -1860,12 +1926,14 @@ Run from the repo root unless it says `apps/api`.
 
 ---
 
-## 26. Glossary
+## 27. Glossary
 
 | Term | Meaning |
 |---|---|
+| **Ablation** | Removing one part of a system (here, retrieval with `--no-context`) to measure what it contributes |
 | **ADR** | Architecture decision record: a short note on why something was built a certain way |
 | **AST / syntax tree** | The tree a parser builds from code |
+| **Evaluation set** | A fixed list of inputs with known right answers, rerun after every change so results can be compared |
 | **Asymmetric cryptography** | A key pair: the private key signs, the public key verifies. Proves who signed without sharing the secret |
 | **Backoff** | Waiting longer between each retry |
 | **base64url** | Base64 with `-` and `_` instead of `+` and `/`, and no `=` padding: safe in URLs and headers |
@@ -1912,12 +1980,14 @@ Run from the repo root unless it says `apps/api`.
 | **Iterative index scan** | pgvector ≥ 0.8: keep scanning the ANN index until enough rows pass the `WHERE` |
 | **LATERAL join** | A subquery that runs once per row of what's on its left, so it can use that row (here: a LIMIT per symbol) |
 | **Leftmost-prefix rule** | A multi-column index also serves queries on its first column(s) |
+| **Recall (of bugs)** | Of the real bugs, the share the reviewer caught. Not the same as Recall@k (search) |
 | **Reconciliation** | Making your copy match the source of truth, instead of replaying the changes that led there |
 | **Request coalescing** | Concurrent callers share one in-flight request instead of each making their own |
 | **Migration** | A versioned SQL file that changes the schema |
 | **Natural key / surrogate key** | An ID from the outside world / an ID we generate |
 | **P2002 / P2003** | Prisma's unique-violation / foreign-key-violation error codes |
 | **pgvector** | A Postgres extension for storing and searching vectors |
+| **Precision (of comments)** | Of the comments posted, the share that were right. Low precision = a noisy bot people learn to ignore |
 | **Predicate (tree-sitter)** | A condition in a query, like `#match?`, that filters captures by their text |
 | **PEM** | The text format of a key file: `-----BEGIN … KEY-----`, base64 lines, `-----END … KEY-----` |
 | **Pure function** | Output depends only on input; no side effects |
@@ -1954,11 +2024,11 @@ Run from the repo root unless it says `apps/api`.
 
 ---
 
-## 27. Interview questions you can now answer
+## 28. Interview questions you can now answer
 
 Practice answering these out loud, in under two minutes each.
 
-1. *"Walk me through your system's architecture."* Use section 0 and the flow in section 22.
+1. *"Walk me through your system's architecture."* Use section 0 and the flow in section 23.
 2. *"Why use a queue? What happens when a job fails?"* Section 2: 202 Accepted, retries with exponential backoff, final-attempt status.
 3. *"How do you handle configuration safely?"* Section 3.1: 12-factor config, fail-fast validation, typed `ConfigService`, no defaults for connections.
 4. *"How do you change a production database schema safely?"* Sections 3.2 and 4.7: migrations, reading the SQL, append-only, expand/contract.
@@ -1967,7 +2037,7 @@ Practice answering these out loud, in under two minutes each.
 7. *"How did you decide which indexes to create?"* Section 4.4: from the queries, foreign keys aren't auto-indexed, leftmost prefix.
 8. *"How do you treat user input?"* Section 5: the trust boundary, verifying with GitHub, the precision bug, path traversal.
 9. *"How do you split code for embeddings, and why not fixed blocks?"* Section 6: AST chunking, the token limit, the class-splitting rule.
-10. *"Tell me about a bug you found and fixed."* Section 23: the 65× minified blow-up (found by measuring, fixed with an ownership rule, protected at two layers), the silently failing query, or the token budget that was wrong until measured.
+10. *"Tell me about a bug you found and fixed."* Section 24: the 65× minified blow-up (found by measuring, fixed with an ownership rule, protected at two layers), the silently failing query, or the token budget that was wrong until measured.
 11. *"How does your reviewer find the code affected by a change?"* Section 7: a name-based call graph in `referenced_symbols`, a GIN index, and why recall beats precision here.
 12. *"How do you process thousands of files reliably in the background?"* Section 8: flows, batches, idempotent jobs, `failParentOnFailure`, who marks the failure.
 13. *"How did you choose an embedding model?"* Section 9: the measurement, the window, dimensions fixed by the schema, local vs hosted, q8 vs fp32 measured.
@@ -1989,15 +2059,16 @@ Practice answering these out loud, in under two minutes each.
 29. *"How did you choose the model?"* Section 19.7: measured on seeded bugs and a hard real PR; the surprise that more reasoning returned nothing; and section 19.8, why "sounds right" isn't "is right".
 30. *"How do you make an LLM's output safe to act on?"* Section 20: treat it as untrusted input; deterministic checks against the source of truth (the diff), sanitizing what gets published, keeping every rejection with its reason, and why "valid" still isn't "true".
 31. *"Your job posts to an external API and can crash and retry. How do you avoid posting twice?"* Section 21.3: the database can't know, the external system can; a unique marker checked before posting, the checkpoint before the side effect, and the race that remains.
+32. *"How do you know your LLM feature works?"* Section 22: a fixed set of planted bugs and harmless changes, run through the real pipeline, scored by rules on what would be posted; recall, false positives and precision; repeated runs for noise; an ablation (`--no-context`) to show what retrieval adds (precision, not recall).
 
 ---
 
-## 28. What's next
+## 29. What's next
 
 | Day | Topic | Builds on |
 |---|---|---|
 | 19 | **Reliability and observability** | the review pipeline end to end (Days 12–18), the failure handling in sections 19.5 and 21.5 |
-| 20 | **Evaluation and deployment** | `npm run review:seeded`, the stored generated / posted / rejected comments |
+| 20 | **Deployment** (evaluation done, section 22) | the eval baselines, `migrate deploy`, the tokenizer and embedding model downloads |
 
 See [roadmap.md](roadmap.md) for the full plan.
 
@@ -2008,7 +2079,7 @@ See [roadmap.md](roadmap.md) for the full plan.
 - Day 20: let PR authors react (👍/👎) to comments and count them: a cheap, real precision signal.
 - Day 20: measure precision on a labelled set; Day 17 checks placement and content, not truth (#874: a confident comment cited a test that doesn't exist). Then decide on suggestions (`minSeverity`) and the cap with data, and check each rejection rule's false rejections.
 - Day 19: log cost per review (DeepSeek bills per token; #874 was ~55k tokens); revisit the 1,500-line limit with real costs.
-- Day 20: build a labelled evaluation set from `npm run review:seeded` plus real PRs with known review outcomes; measure precision and recall, then tune the prompt and the fusion weights.
+- Eval (section 22): next experiments are a prompt that asks about callers when a signature changes (breaking changes 0/6), down-ranking tests in context (the decompress case), Groq vs DeepSeek, and adding real PRs with known outcomes. Rerun `npm run eval -- --runs 3` and compare with the baselines.
 - The review tokenizer, like the embedding model, downloads on first use; a production image should include both.
 - Code goes to the LLM provider's API (DeepSeek by default). For private repos that's the App owner's decision; `LLM_PROVIDER=groq` switches.
 - Day 20: the fusion weights and priors (0.5, 0.3, 0.5) are reasoned, not tuned; tune them on the evaluation set.

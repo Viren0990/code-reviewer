@@ -430,6 +430,9 @@ Everything else is decided by the worker from GitHub's current state, because ev
 | `vector-bench.ts` | `vector:bench` | Measures the HNSW index: query plan, filtered results, recall against exact search |
 | `review-context.ts` | `review:context` | Shows what a review of any public PR would see: context, prompts with every chunk's score and reasons; `--llm` runs the model and validation |
 | `review-seeded.ts` | `review:seeded` | Plants known bugs in real code and checks the reviewer catches them (CAUGHT / MISSED / FALSE POSITIVE) |
+| `eval/cases.ts` | (data) | The evaluation set: 30 cases (22 planted bugs, 8 harmless changes) in ky and got |
+| `eval/run-eval.ts` | `eval` | Runs every case through the real pipeline and prints recall, false positives, precision, by category; `--runs N`, `--no-context`, `--check` |
+| `eval/score.ts` | (library) | Verdicts (caught, wrong-reason, missed, false-positive…) and the metrics |
 | `seeded-bugs.ts` | (data) | The planted bugs, including one hidden behind a prompt injection |
 | `lib/cached-github.ts` | (library) | GitHub client that caches responses on disk, to save rate limit while iterating |
 | `lib/llm-from-args.ts` | (library) | `--provider`, `--model`, `--effort`, `--max-output` for the scripts |
