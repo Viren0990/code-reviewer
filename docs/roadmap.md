@@ -45,8 +45,8 @@ SHIP                    reliability, evaluation, deploy              Days 19–2
 | 16 | The LLM review (Groq) | ✅ Done (DeepSeek by default, Groq as fallback) |
 | 17 | Validating LLM output | ✅ Done |
 | 18 | Posting the review to GitHub | ✅ Done (verified live on GitHub) |
-| 19 | Reliability and observability | ⏭️ **Next** |
-| 20 | Evaluation and deployment | 🟡 Evaluation done (2026-12-29); deployment waits for a host |
+| 19 | Reliability and observability | ⏭️ **Next** (the only day left) |
+| 20 | Evaluation and deployment | ✅ Done (evaluation 2026-12-29, deployed on Azure 2026-12-30) |
 
 **Days 4–6 verified on 2026-12-14** against real Postgres and Redis, by ingesting `sindresorhus/ky` (112 files → 1,400 chunks, all embedded):
 - `referenced_symbols @> ARRAY['isHTTPError']` finds its caller, and `EXPLAIN` shows the GIN index being used.
@@ -211,7 +211,7 @@ SHIP                    reliability, evaluation, deploy              Days 19–2
 - **Build:** a small eval script over 10–20 PRs, a Dockerfile for API and workers, and a deploy (Fly.io, Railway or similar) with managed Postgres (pgvector) and Redis. Optional: a dashboard in `apps/web` showing repos, index status and reviews.
 - **Done when:** the App runs in production on a real repo, and you have eval numbers to quote.
 - **Built (evaluation, 2026-12-29):** [scripts/eval/](../apps/api/scripts/eval/): 30 cases in ky and got (22 planted bugs in 8 categories, 8 harmless refactors), each a `find → replace` on the indexed file. `npm run eval` runs each through the **real** pipeline (retrieval → context → model → validation) and scores what would be posted, by rules: caught = a comment within 2 lines that matches the case’s `mustMention`. Prints recall, false-positive rate, precision, by category, needs-context, tokens, time; `--runs N` for stability, `--no-context` as an ablation, `--check` to verify the cases still apply. Baselines (DeepSeek Flash, 3 runs): **with retrieval 67% recall, 0% false positives, 94% precision**; diff only 71% recall, 13% false positives at ~¼ the tokens. Retrieval buys precision (it stopped a false alarm that needed a line outside the diff), not recall. Weak spots: breaking changes 0/6 (the caller *was* in the prompt; the model didn’t use it, bug 24.44), async 0/3. Decision [019](decisions/019-evaluation.md). Study guide §22.
-- **Not yet:** Dockerfile and deploy. Oracle Cloud refused the card; options are Azure for Students, a spare machine with a tunnel, or a paid host later.
+- **Built (deployment, 2026-12-30):** a multi-stage [Dockerfile](../apps/api/Dockerfile) (build → migrate → runtime; Debian slim for onnxruntime; `npm ci --ignore-scripts` because the grammars try to compile native code), and [deploy/](../deploy/): one Compose file with Postgres, Redis, a one-off `migrate`, the API and **Caddy**, the only public container, which gets a Let’s Encrypt certificate and forwards only `/webhooks/github` and `/`. Tested locally first (migrations, HTTPS, `/ingestion` 404, unsigned webhook 401, a repo indexed inside the container). Deployed on an **Azure VM** (free account credit; Oracle had refused the card): Ubuntu 24.04, Standard_D2s_v5 (B-series not offered to the trial), South India, SSH by key only, auto-shutdown at 23:00. Secrets copied with `scp`, never through git. **Verified live:** HTTPS at `viren-code-reviewer.southindia.cloudapp.azure.com`; the redelivered `installation.created` synced the installation and indexed both test repos; a PR opened on GitHub got the bot’s review with nothing running on the laptop. Steps in [deploy-azure.md](deploy-azure.md). Decision [020](decisions/020-deployment.md). Study guide §22.7–22.11.
 
 ---
 

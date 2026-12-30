@@ -23,7 +23,7 @@ billing.
 | Name | `code-reviewer-vm` | |
 | Region | **(Asia Pacific) Central India** | Closest to you |
 | Image | **Ubuntu Server 24.04 LTS – x64 Gen2** | |
-| Size | **Standard_B2s** (2 vCPU, 4 GB) | Postgres + Redis + Node + the embedding model need ~2 GB; about $1/day while running |
+| Size | **Standard_B2s** (2 vCPU, 4 GB) if offered; otherwise the cheapest 2-vCPU size with ≥ 4 GB. We used **Standard_D2s_v5** (8 GB, $0.135/hour): B-series wasn’t offered to the free trial in South or Central India | Postgres + Redis + Node + the embedding model need ~2 GB |
 | Authentication | **SSH public key**, username `azureuser`, source "Use existing public key" | Paste the `ssh-ed25519 …` line of `~/.ssh/azure_code_reviewer.pub` |
 | Inbound ports | **SSH (22), HTTP (80), HTTPS (443)** | 80 is needed for the certificate challenge |
 | Disk (Disks tab) | Standard SSD, 30 GB | |
@@ -35,7 +35,8 @@ e.g. `viren-code-reviewer` → your domain is `viren-code-reviewer.centralindia.
 ```bash
 ssh -i ~/.ssh/azure_code_reviewer azureuser@<DOMAIN>
 curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker azureuser && exit        # log in again to use docker without sudo
+sudo usermod -aG docker azureuser && exit        # optional: log in again to use docker without sudo
+# (or skip it and put sudo before every docker command)
 ```
 
 ## 3. Put the code and the secrets on it

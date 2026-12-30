@@ -473,5 +473,6 @@ Install the App on a repository. It's indexed within seconds, and every pull req
 |---|---|
 | [docs/roadmap.md](docs/roadmap.md) | The 20-day build plan, what was built each day and how it was verified |
 | [docs/study-guide.md](docs/study-guide.md) | Every concept explained from the ground up, the bugs found and what each teaches, a glossary, interview questions |
-| [docs/decisions/](docs/decisions/) | 18 decision records: what was chosen, what was measured, the alternatives rejected |
+| [docs/deploy-azure.md](docs/deploy-azure.md) | Deploying to one Azure VM with Docker Compose and Caddy (HTTPS), and stopping it |
+| [docs/decisions/](docs/decisions/) | 20 decision records: what was chosen, what was measured, the alternatives rejected |
 | [docs/learning logs/learning-log.md](docs/learning%20logs/learning-log.md) | Answers to each day's "check yourself" questions |

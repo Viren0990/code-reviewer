@@ -1,4 +1,4 @@
-# Study Guide: AI PR Reviewer (Days 0–18, and Day 20’s evaluation)
+# Study Guide: AI PR Reviewer (Days 0–18 and 20)
 
 A complete explanation of everything built so far: what each part does, why it was built that way, and the concepts behind it. It's written to be read from top to bottom the first time, then used as a reference.
 
@@ -30,7 +30,7 @@ A complete explanation of everything built so far: what each part does, why it w
 19. [Day 16: The LLM review](#19-day-16-the-llm-review)
 20. [Day 17: Validating the model's output](#20-day-17-validating-the-models-output)
 21. [Day 18: Posting the review to GitHub](#21-day-18-posting-the-review-to-github)
-22. [Day 20 (part 1): Measuring the reviewer](#22-day-20-part-1-measuring-the-reviewer)
+22. [Day 20: Measuring the reviewer, and deploying it](#22-day-20-measuring-the-reviewer-and-deploying-it)
 23. [How a request flows through the system today](#23-how-a-request-flows-through-the-system-today)
 24. [Bugs we found and what each one teaches](#24-bugs-we-found-and-what-each-one-teaches)
 25. [Engineering principles used throughout](#25-engineering-principles-used-throughout)
@@ -104,6 +104,9 @@ GitHub ──webhook──▶ API (NestJS)  verify signature → dedupe → enqu
 | **transformers.js** | Runs Hugging Face models in Node (ONNX, on the CPU) | Embeds chunks with bge-small-en-v1.5 locally: no API key, no code sent anywhere (Day 6) |
 | **Groq** | A fast LLM API | The model that writes the reviews (from Day 16 of the plan) |
 | **Docker Compose** | Runs Postgres and Redis locally | `docker-compose.yml` starts both with one command |
+| **Docker image / container** | An image is a packaged app with its OS and dependencies; a container is a running copy of it | `apps/api/Dockerfile` builds ours (Day 20) |
+| **Caddy** | A web server used as a reverse proxy, with automatic HTTPS certificates | The only public container on the server; forwards GitHub webhooks to the API (Day 20) |
+| **Azure VM** | A rented virtual computer in a Microsoft data centre | Runs the whole app with Docker Compose (Day 20) |
 
 **Key files to know:**
 ```
@@ -1666,7 +1669,7 @@ Each line comment starts with its severity (🔴 Critical, 🟠 Warning, 🔵 Su
 
 ---
 
-## 22. Day 20 (part 1): Measuring the reviewer
+## 22. Day 20: Measuring the reviewer, and deploying it
 
 > Code: [`scripts/eval/`](../apps/api/scripts/eval/): [`cases.ts`](../apps/api/scripts/eval/cases.ts) (the 30 cases), [`score.ts`](../apps/api/scripts/eval/score.ts) (verdicts and metrics), [`run-eval.ts`](../apps/api/scripts/eval/run-eval.ts) (runs each case through the real pipeline). Results: [`eval-results/`](../apps/api/eval-results/). Decision: [019](decisions/019-evaluation.md).
 
@@ -1725,6 +1728,59 @@ What we learned:
 4. Diff-only recall was higher. Why is "with retrieval" still the better default?
 5. Why run every case three times, and what does a case that flips between runs tell you?
 6. Why keep a case that can never be caught?
+
+### 22.7 Deployment: from a laptop to a server
+> Code: [`apps/api/Dockerfile`](../apps/api/Dockerfile), [`deploy/docker-compose.yml`](../deploy/docker-compose.yml), [`deploy/Caddyfile`](../deploy/Caddyfile), [`deploy/.env.example`](../deploy/.env.example). Steps: [deploy-azure.md](deploy-azure.md). Decision: [020](decisions/020-deployment.md).
+
+On the laptop, GitHub can't reach us, so smee.io relays the webhooks, and nothing runs when the lid is closed. Deploying means running the same app on a computer on the internet, with an HTTPS address GitHub can send events to.
+
+### 22.8 Packaging: images and containers
+An **image** is a frozen box: an operating system, Node, our `node_modules` and the compiled code. A **container** is a running copy of it. Build once, and it runs the same on a Mac and on Azure.
+
+Our Dockerfile has three **stages**:
+- `build` installs everything, generates the Prisma client and compiles TypeScript;
+- `migrate` is the build stage with one job, `prisma migrate deploy`;
+- `runtime` starts fresh with production dependencies only, plus the compiled code, and runs as the `node` user, not root.
+
+The runtime image is half the size (365 MB vs 772 MB) and holds fewer tools for an attacker. Two problems came up and are worth remembering:
+- The tree-sitter grammar packages try to compile C code at install, which needs Python and a compiler. We only use their `.wasm` files, so `npm ci --ignore-scripts` skips that.
+- transformers.js saves the downloaded model inside its own package folder, which must be writable by the `node` user. A volume keeps the model across restarts.
+
+### 22.9 Running it: one compose file, five containers
+| Container | Job | Public? |
+|---|---|---|
+| postgres | database | no |
+| redis | queues (append-only, `noeviction`) | no |
+| migrate | create or update the tables, then exit | no |
+| api | the app and its workers | no |
+| caddy | HTTPS and routing | **yes**: ports 80 and 443 |
+
+- **Start order:** health checks and `depends_on`. Postgres reports ready → migrate runs and succeeds → api starts. Without this, the api could start before the tables exist.
+- **Volumes** are folders that survive when a container is replaced: the database, the queue, the model and the certificate.
+- **Containers talk by name** on Compose's private network, which is why `DATABASE_URL` says `@postgres:5432`, not `localhost`.
+- **`restart: unless-stopped`** brings everything back after a crash or a reboot.
+
+**Caddy** is a **reverse proxy**: every request from the internet arrives at Caddy, which decides what to pass to the api. Given a domain name, it gets a free Let's Encrypt certificate and renews it. It forwards only `/webhooks/github` and `/`. `POST /ingestion` has no authentication, so exposing it would let anyone make our server clone and embed any repo.
+
+### 22.10 The server and its security
+- **The VM** (Azure, South India): Ubuntu 24.04, Standard_D2s_v5 (2 vCPU, 8 GB, $0.135/hour), Standard SSD. Everything sits in one **resource group**, so deleting the group deletes it all.
+- **The address:** a free DNS name (`viren-code-reviewer.southindia.cloudapp.azure.com`) pointing at the VM's public IP. Certificates are issued for names, not IP addresses.
+- **The firewall** allows only 22 (SSH), 80 (Let's Encrypt's check) and 443 (HTTPS).
+- **SSH by key only.** The VM refuses passwords. Logging in works by signing a random challenge with the private key on the laptop; the VM checks it with the public key pasted at creation. The private key never leaves the laptop. Bots tried to log in within the first hour, and failed.
+- **Secrets** go from the laptop to the server with `scp` (copy over SSH), never through git.
+- **Cost control:** auto-shutdown at 23:00, a budget alert, and stopping the VM after use. A stopped (deallocated) VM costs only its disk and IP.
+
+### 22.11 Verified live
+2026-12-30: `https://…/` → "Hello World!" with a Let's Encrypt certificate; `/ingestion` → 404; an unsigned webhook → 401. The App's webhook URL was pointed at the server and the original `installation.created` delivery was **redelivered**: the server synced the installation and indexed both test repos (86 and 110 chunks, the same as on the laptop). A PR opened on GitHub got the bot's review, with nothing running on the laptop.
+
+### Check yourself (deployment)
+1. What's the difference between an image and a container?
+2. Why does the Dockerfile have a separate runtime stage?
+3. Postgres has no `ports:` in the compose file. How does the api reach it, and why is that safer?
+4. What does Caddy do, and why isn't `POST /ingestion` passed through?
+5. Why does the server need a DNS name, not just an IP address?
+6. Anyone can try to SSH into the VM. Why can't they get in?
+7. How did the empty database on the server learn that the App was installed?
 
 ---
 
@@ -2060,6 +2116,7 @@ Practice answering these out loud, in under two minutes each.
 30. *"How do you make an LLM's output safe to act on?"* Section 20: treat it as untrusted input; deterministic checks against the source of truth (the diff), sanitizing what gets published, keeping every rejection with its reason, and why "valid" still isn't "true".
 31. *"Your job posts to an external API and can crash and retry. How do you avoid posting twice?"* Section 21.3: the database can't know, the external system can; a unique marker checked before posting, the checkpoint before the side effect, and the race that remains.
 32. *"How do you know your LLM feature works?"* Section 22: a fixed set of planted bugs and harmless changes, run through the real pipeline, scored by rules on what would be posted; recall, false positives and precision; repeated runs for noise; an ablation (`--no-context`) to show what retrieval adds (precision, not recall).
+33. *"How did you deploy it?"* Section 22.7–22.10: a multi-stage Docker image, one Compose file (Postgres, Redis, a migration step, the app, Caddy) on one VM; only Caddy is public, it handles HTTPS and only forwards the webhook route; secrets copied over SSH, never through git; SSH by key only; and why that is fine for this scale and what production would add (managed database, backups, automatic deploys).
 
 ---
 
@@ -2068,7 +2125,7 @@ Practice answering these out loud, in under two minutes each.
 | Day | Topic | Builds on |
 |---|---|---|
 | 19 | **Reliability and observability** | the review pipeline end to end (Days 12–18), the failure handling in sections 19.5 and 21.5 |
-| 20 | **Deployment** (evaluation done, section 22) | the eval baselines, `migrate deploy`, the tokenizer and embedding model downloads |
+| 20 | ✅ **Done** (section 22): evaluation and deployment | Next if the server is kept: automatic deploys from GitHub Actions, database backups |
 
 See [roadmap.md](roadmap.md) for the full plan.
 

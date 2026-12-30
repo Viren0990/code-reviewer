@@ -594,3 +594,23 @@ The model isn't repeatable, so a single run mixes the reviewer's quality with lu
 ## Day 20 (evaluation): Why is there a case that can never be caught?
 
 `got-strip-auth-password-kept` only deletes a line, and validation only allows comments on added lines, so no comment can land on it. Leaving it out would make the score look better than the product is. Keeping it puts a known gap in the numbers, with a name, until a feature (comments on the line after a deletion, or in the summary) closes it.
+
+## Day 20 (deployment): What's the difference between an image and a container?
+
+An image is the packaged app: an operating system, Node, our dependencies and the compiled code, frozen. A container is a running copy of an image. The same image can run as many containers as you like, on a Mac or on Azure, and behave the same. When a container is replaced, anything it wrote inside itself is lost; that's why the database, the queue, the model and the certificate live in volumes.
+
+## Day 20 (deployment): Postgres has no ports in the compose file. How does the api reach it, and why is that safer?
+
+Compose puts all the containers on a private network where they find each other by name, so the api connects to `postgres:5432`. Without a published port, nothing outside the VM can even try to connect to the database or to Redis. Only Caddy publishes ports, and it only forwards the webhook route and the health page. The fewer doors a server has, the fewer can be attacked.
+
+## Day 20 (deployment): Why does the server need a DNS name, not just an IP address?
+
+HTTPS certificates are issued for names. Let's Encrypt proves you control a name by asking for a file over port 80 on that name, then issues the certificate. GitHub should send webhooks over HTTPS so the payload and its signature aren't readable on the way. Azure gives every public IP an optional free name (`<label>.<region>.cloudapp.azure.com`), so no domain had to be bought.
+
+## Day 20 (deployment): Anyone can try to SSH into the VM. Why can't they get in?
+
+The VM refuses passwords and accepts only the one public key pasted when it was created. Logging in means signing a random challenge with the matching private key, which exists only on the laptop and never travels over the network. Knowing the address and the username isn't enough; the bots that tried in the first hour got "Permission denied (publickey)". The rule that follows: protect the private key file.
+
+## Day 20 (deployment): How did the empty database on the server learn that the App was installed?
+
+GitHub only sends `installation.created` once, when the App is installed, and that went to the laptop days earlier. GitHub keeps recent deliveries, so the event was redelivered from the App's settings (Advanced → Recent Deliveries). The server handled it like a first install: it asked GitHub for the installation's current repos, saved them, and queued indexing. Because the sync asks GitHub for the current state instead of trusting the event's contents (decision 010), replaying an old event is safe.
