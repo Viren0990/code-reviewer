@@ -59,6 +59,8 @@ use. Deleting the resource group removes everything.
 
 ## Consequences
 
+- **Status:** the VM and its resource group were deleted on 2026-12-30 after the live test, to stop billing, and the App's webhook URL was set back to smee.io. Recreating it follows [deploy-azure.md](../deploy-azure.md).
+
 - **Verified live on 2026-12-30.** `https://viren-code-reviewer.southindia.cloudapp.azure.com/`
   answers over HTTPS (Let's Encrypt). `POST /ingestion` → 404, an unsigned webhook → 401. The
   App's webhook URL was pointed at the VM and the original `installation.created` delivery

@@ -19,6 +19,8 @@ Contents
 
 ---
 
+> **Status:** after the end-to-end test, the Azure resource group was deleted on 2026-12-30 (no more charges) and the GitHub App's webhook URL was pointed back to smee.io. To run it again, follow [deploy-azure.md](deploy-azure.md); the steps below still apply.
+
 ## 1. The goal in one paragraph
 
 Before, the app only ran on the Mac: `npm run start:dev` for the API, and
